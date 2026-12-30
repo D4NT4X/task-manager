@@ -1,8 +1,9 @@
 from fastapi.testclient import TestClient
-import devmanager.api.main as main
+import taskmanager.api.main as main
 
 
-def test_erro_ao_salvar_retorna_500(monkeypatch):
+def test_erro_ao_salvar_retorna_500(monkeypatch, tmp_path):
+    monkeypatch.setattr(main, "TAREFAS_FILE", tmp_path / "tarefas.json")
     def simular_erro(*args, **kwargs):
         raise OSError("Disco indisponível")
 

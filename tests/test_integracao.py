@@ -1,9 +1,9 @@
 
 import json
 
-from devmanager.tarefa import Tarefa
-from devmanager.gerenciador import GerenciadorTarefas
-from devmanager.persistencia import salvar_tarefas, carregar_tarefas
+from taskmanager.tarefa import Tarefa
+from taskmanager.gerenciador import GerenciadorTarefas
+from taskmanager.persistencia import salvar_tarefas, carregar_tarefas
 
 
 def criar_tarefa(

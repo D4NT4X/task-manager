@@ -2,7 +2,7 @@
 import importlib
 from pathlib import Path
 
-import devmanager.config as config
+import taskmanager.config as config
 
 
 def test_base_dir_aponta_para_raiz_do_projeto():

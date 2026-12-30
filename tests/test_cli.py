@@ -1,9 +1,9 @@
 
 import pytest
 
-import devmanager.cli as cli
-from devmanager.gerenciador import GerenciadorTarefas
-from devmanager.tarefa import Tarefa
+import taskmanager.cli as cli
+from taskmanager.gerenciador import GerenciadorTarefas
+from taskmanager.tarefa import Tarefa
 
 
 def criar_tarefa(id=1, titulo="Estudar Python"):
@@ -135,7 +135,7 @@ def test_opcao_atualizar_tarefa_com_sucesso(monkeypatch):
 
     fornecer_entradas(
         monkeypatch,
-        ["1", "Carlos", "Novo título", "Nova descrição"],
+        ["1", "Carlos", "Novo título", "Nova descrição", ""],
     )
 
     resultado = cli.opcao_atualizar(gerenciador)
@@ -152,7 +152,7 @@ def test_opcao_atualizar_preserva_campos_vazios(monkeypatch):
     gerenciador = GerenciadorTarefas()
     gerenciador.cadastrar_tarefa(criar_tarefa())
 
-    fornecer_entradas(monkeypatch, ["1", "", "Novo título", ""])
+    fornecer_entradas(monkeypatch, ["1", "", "Novo título", "", ""])
 
     resultado = cli.opcao_atualizar(gerenciador)
 
@@ -178,7 +178,7 @@ def test_opcao_atualizar_sem_novas_informacoes(monkeypatch):
     gerenciador = GerenciadorTarefas()
     gerenciador.cadastrar_tarefa(criar_tarefa())
 
-    fornecer_entradas(monkeypatch, ["1", "", "", ""])
+    fornecer_entradas(monkeypatch, ["1", "", "", "", ""])
 
     resultado = cli.opcao_atualizar(gerenciador)
 
@@ -190,7 +190,7 @@ def test_opcao_atualizar_com_valor_invalido(monkeypatch, capsys):
     gerenciador = GerenciadorTarefas()
     gerenciador.cadastrar_tarefa(criar_tarefa())
 
-    fornecer_entradas(monkeypatch, ["1", "", "", "   "])
+    fornecer_entradas(monkeypatch, ["1", "", "", "   ", ""])
 
     resultado = cli.opcao_atualizar(gerenciador)
 
@@ -334,7 +334,7 @@ def test_menu_salva_apos_atualizacao_e_remocao(monkeypatch):
     )
     fornecer_entradas(
         monkeypatch,
-        ["4", "1", "", "Novo título", "", "5", "1", "0"],
+        ["4", "1", "", "Novo título", "", "", "5", "1", "0"],
     )
 
     cli.menu()
@@ -402,7 +402,7 @@ def test_opcao_atualizar_com_dados_iguais_retorna_false(monkeypatch):
 
     fornecer_entradas(
         monkeypatch,
-        ["1", "Ana", "Estudar Python", "Revisar conceitos"]
+        ["1", "Ana", "Estudar Python", "Revisar conceitos", ""]
     )
 
     resultado = cli.opcao_atualizar(gerenciador)
@@ -411,3 +411,15 @@ def test_opcao_atualizar_com_dados_iguais_retorna_false(monkeypatch):
     assert tarefa.responsavel == "Ana"
     assert tarefa.titulo == "Estudar Python"
     assert tarefa.descricao == "Revisar conceitos"
+
+def test_opcao_atualizar_status(monkeypatch):
+    gerenciador = GerenciadorTarefas()
+    tarefa = criar_tarefa()
+    gerenciador.cadastrar_tarefa(tarefa)
+
+    fornecer_entradas(monkeypatch, ["1", "", "", "", "Concluído"])
+
+    resultado = cli.opcao_atualizar(gerenciador)
+
+    assert resultado is True
+    assert tarefa.status == "Concluído"

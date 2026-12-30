@@ -1,7 +1,7 @@
 
 import pytest
 
-from devmanager.tarefa import Tarefa
+from taskmanager.tarefa import Tarefa
 
 
 def criar_tarefa():

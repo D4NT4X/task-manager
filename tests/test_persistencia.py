@@ -2,8 +2,8 @@
 import json
 import pytest
 
-from devmanager.tarefa import Tarefa
-from devmanager.persistencia import (
+from taskmanager.tarefa import Tarefa
+from taskmanager.persistencia import (
     tarefa_para_dict,
     dict_para_tarefa,
     salvar_tarefas,

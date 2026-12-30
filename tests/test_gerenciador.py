@@ -1,8 +1,8 @@
 
 import pytest
 
-from devmanager.tarefa import Tarefa
-from devmanager.gerenciador import GerenciadorTarefas
+from taskmanager.tarefa import Tarefa
+from taskmanager.gerenciador import GerenciadorTarefas
 
 
 def criar_tarefa(
@@ -274,3 +274,15 @@ def test_rejeitar_ids_duplicados_durante_carregamento():
 
     with pytest.raises(ValueError):
         gerenciador.carregar_tarefas(tarefas)
+
+
+def test_atualizar_status_invalido_nao_altera_tarefa():
+    gerenciador = GerenciadorTarefas()
+    tarefa = Tarefa(1, "Estudar Python", "Revisar conceitos", "Ana")
+    gerenciador.cadastrar_tarefa(tarefa)
+
+    with pytest.raises(ValueError):
+        gerenciador.atualizar_tarefa(1, titulo="Novo título", status="Feito")
+
+    assert tarefa.titulo == "Estudar Python"
+    assert tarefa.status == "Pendente"

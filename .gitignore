@@ -4,3 +4,5 @@ __pycache__/
 .pytest_cache/
 .coverage
 .env
+# Dados locais das tarefas (nunca versionar)
+dados/tarefas.json

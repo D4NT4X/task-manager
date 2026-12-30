@@ -1,125 +1,125 @@
-# DevManager 📋
+# Task Manager
 
-Um gerenciador de tarefas desenvolvido em Python, com interface de linha de comando (CLI), organização modular e persistência de dados em arquivos JSON.
+Gerenciador de tarefas pessoal em Python, com interface de linha de comando (CLI) e API REST. Nasceu para o meu uso no dia a dia: cadastrar, acompanhar e concluir as minhas tarefas numa ferramenta própria, simples de rodar e de entender por dentro.
 
-O projeto foi desenvolvido com o objetivo de praticar conceitos de Python, programação orientada a objetos, organização de código e arquitetura de software.
+Os dados ficam num arquivo JSON local (`dados/tarefas.json`), criado automaticamente na primeira execução. Esse arquivo não é versionado: suas tarefas são suas e não vão parar num commit.
 
-## 🚀 Funcionalidades
+## Funcionalidades
 
-Atualmente, o DevManager oferece:
+- Cadastro de tarefas com título, descrição e responsável
+- Listagem e busca por ID
+- Atualização de título, descrição, responsável e status
+- Remoção de tarefas
+- Status de cada tarefa: `Pendente`, `Em andamento` ou `Concluído`
+- Persistência automática em JSON
+- Validação dos dados na entrada, na CLI e na API
 
-- **Cadastro de tarefas:** criação de tarefas com ID, título, descrição e responsável.
-- **Listagem de tarefas:** visualização das tarefas cadastradas.
-- **Busca por ID:** localização de uma tarefa específica.
-- **Atualização de tarefas:** alteração do título, descrição e responsável.
-- **Remoção de tarefas:** exclusão de tarefas cadastradas.
-- **Controle de status:** cada tarefa possui um status, com as opções Pendente, Em andamento e Concluído.
-- **Persistência de dados:** armazenamento e carregamento automático das tarefas em arquivo JSON.
-- **Validação de dados:** verificação dos valores recebidos durante o cadastro e a atualização.
+## Requisitos
 
-## 🛠️ Tecnologias e requisitos
+- Python 3.10 ou superior
+- Git (para clonar o repositório)
 
-- Python 3.10 ou superior.
-- Git.
-- Ambiente virtual Python (`venv`).
+A CLI usa só a biblioteca padrão do Python. A API usa FastAPI e Uvicorn, instalados pelo `requirements.txt`.
 
-**Dependências externas:** nenhuma. O projeto utiliza recursos da biblioteca padrão do Python.
-
-## 📁 Estrutura do projeto
-
-```text
-Dev_manager/
-├── dados/
-│   └── tarefas.json
-├── devmanager/
-│   ├── __init__.py
-│   ├── __main__.py
-│   ├── cli.py
-│   ├── config.py
-│   ├── gerenciador.py
-│   ├── persistencia.py
-│   └── tarefa.py
-├── __main__.py
-├── .gitignore
-├── AGENTS.md
-└── README.md
-```
-
-### Organização dos módulos
-
-| Arquivo | Responsabilidade |
-|---|---|
-| `tarefa.py` | Define a classe Tarefa e suas validações. |
-| `gerenciador.py` | Gerencia o cadastro, a busca, a atualização, a listagem e a remoção de tarefas. |
-| `persistencia.py` | Responsável pela serialização, desserialização, leitura e gravação dos dados JSON. |
-| `config.py` | Centraliza os caminhos e as configurações do projeto. |
-| `cli.py` | Contém a interface de linha de comando e suas operações. |
-| `devmanager/__main__.py` | Permite iniciar o projeto como um pacote Python. |
-| `__main__.py` | Ponto de entrada da aplicação pela raiz do projeto. |
-
-## ⚙️ Instalação e configuração
-
-### 1. Clonar o repositório
+## Instalação
 
 ```bash
-git clone <URL_DO_REPOSITORIO>
-cd Dev_manager
+git clone https://github.com/D4NT4X/task-manager.git
+cd task-manager
 ```
 
-### 2. Criar o ambiente virtual
+Crie e ative o ambiente virtual:
+
+No Windows:
+
+```bat
+py -m venv .venv
+.venv\Scripts\activate
+```
 
 No Linux:
 
 ```bash
 python3 -m venv .venv
-```
-
-### 3. Ativar o ambiente virtual
-
-```bash
 source .venv/bin/activate
 ```
 
-### 4. Executar a aplicação
-
-Com o ambiente virtual ativado, execute um dos comandos abaixo a partir da raiz do projeto:
-
-**Opção 1 — Inicialização pela raiz:**
+Instale as dependências da API:
 
 ```bash
-python __main__.py
+pip install -r requirements.txt
 ```
 
-**Opção 2 — Inicialização como pacote Python:**
+## Uso
+
+### CLI
 
 ```bash
-python -m devmanager
+python -m taskmanager
 ```
 
-## 💾 Persistência de dados
+O menu permite cadastrar, listar, buscar, atualizar (incluindo o status) e remover tarefas. Na atualização, pressionar ENTER sem digitar mantém o valor atual do campo.
 
-Os dados das tarefas são armazenados no arquivo:
+### API
+
+```bash
+uvicorn taskmanager.api.main:app --reload
+```
+
+A documentação interativa fica em `http://127.0.0.1:8000/docs`.
+
+| Método | Rota | Descrição |
+|---|---|---|
+| GET | `/health` | Verifica se a API está no ar |
+| GET | `/tarefas` | Lista as tarefas |
+| POST | `/tarefas` | Cadastra uma tarefa (ID gerado automaticamente) |
+| GET | `/tarefas/{id}` | Busca uma tarefa pelo ID |
+| PUT | `/tarefas/{id}` | Atualiza campos da tarefa, incluindo o status |
+| DELETE | `/tarefas/{id}` | Remove uma tarefa |
+
+Exemplo de cadastro:
+
+```bash
+curl -X POST http://127.0.0.1:8000/tarefas \
+  -H "Content-Type: application/json" \
+  -d '{"titulo": "Estudar FastAPI", "descricao": "Aprender criação de APIs REST", "responsavel": "Ana"}'
+```
+
+## Testes
+
+```bash
+pip install -r requirements-dev.txt
+pytest
+```
+
+Os testes usam arquivos temporários e não tocam no seu `dados/tarefas.json`.
+
+## Estrutura do projeto
 
 ```text
-dados/tarefas.json
+task-manager/
+├── dados/                  # tarefas.json local (não versionado)
+├── taskmanager/
+│   ├── api/
+│   │   ├── dependencies.py # instância compartilhada do gerenciador
+│   │   ├── main.py         # rotas da API
+│   │   └── schemas.py      # modelos de entrada e resposta
+│   ├── __main__.py         # entrada: python -m taskmanager
+│   ├── cli.py              # interface de linha de comando
+│   ├── config.py           # caminhos e configurações
+│   ├── gerenciador.py      # regras de cadastro, busca, atualização e remoção
+│   ├── persistencia.py     # leitura e gravação do JSON
+│   └── tarefa.py           # classe Tarefa e validações
+├── tests/                  # testes automatizados com pytest
+├── __main__.py             # entrada alternativa pela raiz
+├── requirements.txt        # dependências da API
+└── requirements-dev.txt    # dependências de desenvolvimento e testes
 ```
 
-O arquivo é criado automaticamente quando ainda não existe.
+## Contribuições
 
-As tarefas cadastradas são carregadas durante a inicialização da aplicação e salvas após operações que modificam os dados.
+Contribuições são bem-vindas. Veja o [CONTRIBUTING.md](CONTRIBUTING.md) para saber como preparar o ambiente, rodar os testes e enviar uma alteração.
 
-## 🔮 Próximos objetivos
+## Licença
 
-O DevManager está em desenvolvimento e possui como objetivos futuros:
-
-- Implementação de testes automatizados com Pytest.
-- Desenvolvimento de uma API REST com FastAPI.
-- Integração com banco de dados SQLite.
-- Utilização de SQLAlchemy.
-- Melhorias na arquitetura e na qualidade do código.
-
-## 📌 Status do projeto
-
-Em desenvolvimento.
-
-Este projeto faz parte de um portfólio de estudos e evolução prática em desenvolvimento backend com Python.
+Distribuído sob a licença MIT. Veja o arquivo [LICENSE](LICENSE).

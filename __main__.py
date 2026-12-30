@@ -1,4 +1,4 @@
-from devmanager.cli import menu
+from taskmanager.cli import menu
 
 
 if __name__ == '__main__':
