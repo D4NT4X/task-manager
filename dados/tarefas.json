@@ -1,0 +1,58 @@
+[
+    {
+        "id": 1,
+        "titulo": "Estudar FastAPI",
+        "descricao": "Aprender criação de APIs REST",
+        "responsavel": "Ana",
+        "status": "Pendente"
+    },
+    {
+        "id": 2,
+        "titulo": "Implementar autenticação",
+        "descricao": "Pesquisar autenticação com JWT",
+        "responsavel": "Carlos",
+        "status": "Em andamento"
+    },
+    {
+        "id": 3,
+        "titulo": "Criar testes da API",
+        "descricao": "Testar endpoints com pytest",
+        "responsavel": "Maria",
+        "status": "Concluído"
+    },
+    {
+        "id": 4,
+        "titulo": "Documentar endpoints",
+        "descricao": "Atualizar documentação do projeto",
+        "responsavel": "João",
+        "status": "Pendente"
+    },
+    {
+        "id": 5,
+        "titulo": "Implementar autenticação",
+        "descricao": "Criar autenticação da API",
+        "responsavel": "Ana",
+        "status": "Pendente"
+    },
+    {
+        "id": 6,
+        "titulo": "Implementar autenticação",
+        "descricao": "Criar autenticação da API",
+        "responsavel": "Ana",
+        "status": "Pendente"
+    },
+    {
+        "id": 7,
+        "titulo": "Implementar autenticação",
+        "descricao": "Criar autenticação da API",
+        "responsavel": "Ana",
+        "status": "Pendente"
+    },
+    {
+        "id": 8,
+        "titulo": "Testar busca",
+        "descricao": "Validar consulta por ID",
+        "responsavel": "Ana",
+        "status": "Pendente"
+    }
+]
