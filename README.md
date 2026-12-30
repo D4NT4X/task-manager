@@ -1,6 +1,6 @@
 # Task Manager
 
-Gerenciador de tarefas pessoal em Python, com interface de linha de comando (CLI) e API REST. Nasceu para o meu uso no dia a dia: cadastrar, acompanhar e concluir as minhas tarefas numa ferramenta própria, simples de rodar e de entender por dentro.
+Gerenciador de tarefas pessoal em Python, com interface web, interface de linha de comando (CLI) e API REST. Nasceu para o meu uso no dia a dia: cadastrar, acompanhar e concluir as minhas tarefas numa ferramenta própria, simples de rodar e de entender por dentro.
 
 Os dados ficam num arquivo JSON local (`dados/tarefas.json`), criado automaticamente na primeira execução. Esse arquivo não é versionado: suas tarefas são suas e não vão parar num commit.
 
@@ -13,6 +13,7 @@ Os dados ficam num arquivo JSON local (`dados/tarefas.json`), criado automaticam
 - Status de cada tarefa: `Pendente`, `Em andamento` ou `Concluído`
 - Persistência automática em JSON
 - Validação dos dados na entrada, na CLI e na API
+- Interface web com contadores por status, filtro, busca, edição e exclusão na tela
 
 ## Requisitos
 
@@ -60,13 +61,15 @@ python -m taskmanager
 
 O menu permite cadastrar, listar, buscar, atualizar (incluindo o status) e remover tarefas. Na atualização, pressionar ENTER sem digitar mantém o valor atual do campo.
 
-### API
+### Interface web e API
 
 ```bash
 uvicorn taskmanager.api.main:app --reload
 ```
 
-A documentação interativa fica em `http://127.0.0.1:8000/docs`.
+Abra `http://127.0.0.1:8000` no navegador para usar a interface web: cadastrar, filtrar por status, buscar, editar, trocar o status e excluir tarefas na tela.
+
+A documentação interativa da API fica em `http://127.0.0.1:8000/docs`.
 
 | Método | Rota | Descrição |
 |---|---|---|
@@ -104,6 +107,7 @@ task-manager/
 │   │   ├── dependencies.py # instância compartilhada do gerenciador
 │   │   ├── main.py         # rotas da API
 │   │   └── schemas.py      # modelos de entrada e resposta
+│   ├── web/                # interface web (HTML, CSS e JavaScript)
 │   ├── __main__.py         # entrada: python -m taskmanager
 │   ├── cli.py              # interface de linha de comando
 │   ├── config.py           # caminhos e configurações

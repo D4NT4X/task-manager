@@ -17,13 +17,21 @@ def client(monkeypatch, tmp_path):
     gerenciador.limpar()
 
 
-def test_rota_inicial(client):
+def test_rota_inicial_serve_interface_web(client):
     resposta = client.get("/")
 
     assert resposta.status_code == 200
-    assert resposta.json() == {
-        "mensagem": "Task Manager API está funcionando!"
-    }
+    assert resposta.headers["content-type"].startswith("text/html")
+    assert "Task Manager" in resposta.text
+    assert "/static/app.js" in resposta.text
+
+
+def test_arquivos_estaticos_da_interface(client):
+    for caminho in ("/static/style.css", "/static/app.js"):
+        resposta = client.get(caminho)
+
+        assert resposta.status_code == 200
+        assert resposta.text.strip()
 
 
 def test_verificar_saude(client):

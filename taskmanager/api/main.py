@@ -1,4 +1,8 @@
+from pathlib import Path as CaminhoArquivo
+
 from fastapi import FastAPI, HTTPException, Path
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from taskmanager.api.dependencies import gerenciador
 from taskmanager.api.schemas import (
     TarefaAtualizacaoSchema,
@@ -39,9 +43,13 @@ app = FastAPI(
     lifespan=lifespan
 )
 
-@app.get("/")
+WEB_DIR = CaminhoArquivo(__file__).resolve().parent.parent / 'web'
+app.mount('/static', StaticFiles(directory=WEB_DIR), name='static')
+
+
+@app.get("/", include_in_schema=False)
 def inicio():
-    return {"mensagem": "Task Manager API está funcionando!"}
+    return FileResponse(WEB_DIR / 'index.html')
 
 @app.get("/health")
 def verificar_saude():
