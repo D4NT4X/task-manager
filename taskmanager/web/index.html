@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Task Manager</title>
+  <title>TASK MANAGER</title>
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
@@ -11,7 +11,7 @@
     <div class="topo-conteudo">
       <div>
         <h1>Task Manager</h1>
-        <p class="subtitulo">Suas tarefas, do seu jeito.</p>
+        <p class="subtitulo">Gerenciador de Tarefas.</p>
       </div>
       <div class="contadores" role="group" aria-label="Filtrar por status">
         <button type="button" class="contador ativo" data-filtro="Todas">
@@ -23,7 +23,7 @@
           <span class="contador-rotulo">Pendentes</span>
         </button>
         <button type="button" class="contador" data-filtro="Em andamento">
-          <span class="contador-numero andamento" id="total-andamento">0</span>
+          <span class="contador-numero andamento" id="total-andamento">0</span>a
           <span class="contador-rotulo">Em andamento</span>
         </button>
         <button type="button" class="contador" data-filtro="Concluído">
@@ -65,12 +65,12 @@
                aria-label="Buscar tarefas">
       </div>
       <div id="lista" class="lista"></div>
-      <p id="vazio" class="vazio oculto">Nenhuma tarefa por aqui. Cadastre a primeira no formulário ao lado.</p>
+      <p id="vazio" class="vazio oculto">Nenhuma tarefa cadastrada.</p>
     </section>
   </main>
 
   <footer class="rodape">
-    <p>Task Manager — ferramenta pessoal, dados salvos localmente em <code>dados/tarefas.json</code>.</p>
+    <p>Task Manager</p>
   </footer>
 
   <script src="/static/app.js"></script>
