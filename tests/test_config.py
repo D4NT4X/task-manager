@@ -73,3 +73,10 @@ def test_encoding_deve_ser_utf8():
     importlib.reload(config)
 
     assert config.ENCODING == "utf-8"
+
+
+def test_banco_file_aponta_para_sqlite(monkeypatch):
+    monkeypatch.delenv("TASKMANAGER_DB", raising=False)
+    importlib.reload(config)
+
+    assert config.BANCO_FILE == config.DATA_DIR / "taskmanager.db"

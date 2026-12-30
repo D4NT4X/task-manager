@@ -40,7 +40,15 @@ def test_converter_tarefa_para_dicionario():
 
     resultado = tarefa_para_dict(tarefa)
 
-    assert resultado == criar_dados_validos()
+    esperado = criar_dados_validos()
+    esperado.update({
+        "prioridade": "Média",
+        "categoria": "Pessoal",
+        "prazo": None,
+        "criada_em": None,
+        "concluida_em": None,
+    })
+    assert resultado == esperado
 
 
 def test_dicionario_deve_conter_todas_as_chaves():
@@ -54,6 +62,11 @@ def test_dicionario_deve_conter_todas_as_chaves():
         "descricao",
         "responsavel",
         "status",
+        "prioridade",
+        "categoria",
+        "prazo",
+        "criada_em",
+        "concluida_em",
     }
 
 
@@ -107,7 +120,7 @@ def test_rejeitar_dicionario_sem_chave_obrigatoria(chave_ausente):
 
 def test_rejeitar_dicionario_com_chave_extra():
     dados = criar_dados_validos()
-    dados["prioridade"] = "Alta"
+    dados["cor"] = "azul"
 
     with pytest.raises(KeyError):
         dict_para_tarefa(dados)

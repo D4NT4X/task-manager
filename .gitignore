@@ -6,3 +6,6 @@ __pycache__/
 .env
 # Dados locais das tarefas (nunca versionar)
 dados/tarefas.json
+dados/taskmanager.db
+dados/taskmanager.db-wal
+dados/taskmanager.db-shm

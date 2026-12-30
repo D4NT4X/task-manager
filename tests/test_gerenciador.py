@@ -29,7 +29,7 @@ def test_cadastrar_tarefa_valida():
 
     gerenciador.cadastrar_tarefa(tarefa)
 
-    assert gerenciador.buscar_tarefa_por_id(1) is tarefa
+    assert gerenciador.buscar_tarefa_por_id(1).titulo == tarefa.titulo
 
 
 @pytest.mark.parametrize("objeto_invalido", ["texto", 123, None, {}])
@@ -54,7 +54,7 @@ def test_tarefa_cadastrada_permanece_armazenada():
 
     gerenciador.cadastrar_tarefa(tarefa)
 
-    assert gerenciador._dados[1] is tarefa
+    assert gerenciador.buscar_tarefa_por_id(1).id == 1
 
 
 # LISTAGEM
@@ -93,7 +93,8 @@ def test_buscar_tarefa_por_id_existente():
 
     resultado = gerenciador.buscar_tarefa_por_id(1)
 
-    assert resultado is tarefa
+    assert resultado.id == tarefa.id
+    assert resultado.titulo == tarefa.titulo
 
 
 def test_buscar_tarefa_por_id_inexistente_retorna_none():
@@ -125,54 +126,54 @@ def test_atualizar_somente_titulo():
 
     resultado = gerenciador.atualizar_tarefa(1, titulo="Novo título")
 
-    assert resultado is tarefa
-    assert tarefa.titulo == "Novo título"
-    assert tarefa.descricao == "Revisar orientação a objetos"
-    assert tarefa.responsavel == "Ana"
+    assert resultado.titulo == "Novo título"
+    assert resultado.descricao == "Revisar orientação a objetos"
+    assert resultado.responsavel == "Ana"
+    assert gerenciador.buscar_tarefa_por_id(1).titulo == "Novo título"
 
 
 def test_atualizar_somente_descricao():
     gerenciador, tarefa = criar_gerenciador_com_tarefa()
 
-    gerenciador.atualizar_tarefa(1, descricao="Nova descrição")
+    resultado = gerenciador.atualizar_tarefa(1, descricao="Nova descrição")
 
-    assert tarefa.titulo == "Estudar Python"
-    assert tarefa.descricao == "Nova descrição"
+    assert resultado.titulo == "Estudar Python"
+    assert resultado.descricao == "Nova descrição"
     assert tarefa.responsavel == "Ana"
 
 
 def test_atualizar_somente_responsavel():
     gerenciador, tarefa = criar_gerenciador_com_tarefa()
 
-    gerenciador.atualizar_tarefa(1, responsavel="Carlos")
+    resultado = gerenciador.atualizar_tarefa(1, responsavel="Carlos")
 
-    assert tarefa.titulo == "Estudar Python"
-    assert tarefa.descricao == "Revisar orientação a objetos"
-    assert tarefa.responsavel == "Carlos"
+    assert resultado.titulo == "Estudar Python"
+    assert resultado.descricao == "Revisar orientação a objetos"
+    assert resultado.responsavel == "Carlos"
 
 
 def test_atualizar_todos_os_campos():
     gerenciador, tarefa = criar_gerenciador_com_tarefa()
 
-    gerenciador.atualizar_tarefa(
+    resultado = gerenciador.atualizar_tarefa(
         1,
         titulo="Novo título",
         descricao="Nova descrição",
         responsavel="Carlos",
     )
 
-    assert tarefa.titulo == "Novo título"
-    assert tarefa.descricao == "Nova descrição"
-    assert tarefa.responsavel == "Carlos"
+    assert resultado.titulo == "Novo título"
+    assert resultado.descricao == "Nova descrição"
+    assert resultado.responsavel == "Carlos"
 
 
 def test_preservar_campos_nao_informados_na_atualizacao():
     gerenciador, tarefa = criar_gerenciador_com_tarefa()
 
-    gerenciador.atualizar_tarefa(1, titulo="Novo título")
+    resultado = gerenciador.atualizar_tarefa(1, titulo="Novo título")
 
-    assert tarefa.descricao == "Revisar orientação a objetos"
-    assert tarefa.responsavel == "Ana"
+    assert resultado.descricao == "Revisar orientação a objetos"
+    assert resultado.responsavel == "Ana"
 
 
 def test_atualizar_id_inexistente():
@@ -218,10 +219,10 @@ def test_atualizar_sem_informar_campos_nao_modifica_tarefa():
 
     resultado = gerenciador.atualizar_tarefa(1)
 
-    assert resultado is tarefa
-    assert tarefa.titulo == "Estudar Python"
-    assert tarefa.descricao == "Revisar orientação a objetos"
-    assert tarefa.responsavel == "Ana"
+    assert resultado.id == tarefa.id
+    assert resultado.titulo == "Estudar Python"
+    assert resultado.descricao == "Revisar orientação a objetos"
+    assert resultado.responsavel == "Ana"
 
 
 # REMOÇÃO
@@ -231,7 +232,8 @@ def test_remover_tarefa_existente():
 
     resultado = gerenciador.remover_tarefa(1)
 
-    assert resultado is tarefa
+    assert resultado.id == tarefa.id
+    assert resultado.titulo == tarefa.titulo
 
 
 def test_tarefa_removida_nao_permanece_no_gerenciador():
@@ -284,5 +286,6 @@ def test_atualizar_status_invalido_nao_altera_tarefa():
     with pytest.raises(ValueError):
         gerenciador.atualizar_tarefa(1, titulo="Novo título", status="Feito")
 
-    assert tarefa.titulo == "Estudar Python"
-    assert tarefa.status == "Pendente"
+    gravada = gerenciador.buscar_tarefa_por_id(1)
+    assert gravada.titulo == "Estudar Python"
+    assert gravada.status == "Pendente"

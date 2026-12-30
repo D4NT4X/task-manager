@@ -21,41 +21,47 @@ def test_opcao_cadastrar_com_sucesso(monkeypatch, capsys):
     gerenciador = GerenciadorTarefas()
     fornecer_entradas(
         monkeypatch,
-        ["1", "estudar python", "revisar testes", "ana silva"],
+        ["estudar python", "revisar testes", "ana silva",
+         "31/12/2030 09:00", "alta", "Estudos"],
     )
 
     resultado = cli.opcao_cadastrar(gerenciador)
 
     assert resultado is True
-    tarefa = gerenciador.buscar_tarefa_por_id(1)
-    assert tarefa is not None
+    tarefas = gerenciador.listar_tarefas()
+    assert len(tarefas) == 1
+    tarefa = tarefas[0]
+    assert tarefa.id > 0  # ID gerado pelo banco, sem pedir ao usuário
     assert tarefa.titulo == "Estudar Python"
     assert tarefa.descricao == "Revisar testes"
     assert tarefa.responsavel == "Ana silva"
+    assert tarefa.prazo is not None and tarefa.prazo.year == 2030
+    assert tarefa.prioridade == "Alta"
+    assert tarefa.categoria == "Estudos"
     assert "Estudar Python" in capsys.readouterr().out
 
 
-def test_opcao_cadastrar_rejeita_id_duplicado(monkeypatch, capsys):
+def test_opcao_cadastrar_com_padroes_ao_pressionar_enter(monkeypatch, capsys):
     gerenciador = GerenciadorTarefas()
-    gerenciador.cadastrar_tarefa(criar_tarefa())
-
     fornecer_entradas(
         monkeypatch,
-        ["1", "outra tarefa", "descrição", "carlos"],
+        ["tarefa simples", "descrição", "carlos", "", "", ""],
     )
 
     resultado = cli.opcao_cadastrar(gerenciador)
 
-    assert resultado is False
-    assert len(gerenciador.listar_tarefas()) == 1
-    assert "ERRO:" in capsys.readouterr().out
+    assert resultado is True
+    tarefa = gerenciador.listar_tarefas()[0]
+    assert tarefa.prazo is None
+    assert tarefa.prioridade == "Média"
+    assert tarefa.categoria == "Pessoal"
 
 
-def test_opcao_cadastrar_rejeita_id_invalido(monkeypatch, capsys):
+def test_opcao_cadastrar_rejeita_prazo_invalido(monkeypatch, capsys):
     gerenciador = GerenciadorTarefas()
     fornecer_entradas(
         monkeypatch,
-        ["abc", "título", "descrição", "responsável"],
+        ["título", "descrição", "responsável", "amanhã de manhã", "", ""],
     )
 
     resultado = cli.opcao_cadastrar(gerenciador)
@@ -69,7 +75,7 @@ def test_opcao_cadastrar_rejeita_texto_vazio(monkeypatch, capsys):
     gerenciador = GerenciadorTarefas()
     fornecer_entradas(
         monkeypatch,
-        ["1", "   ", "descrição", "ana"],
+        ["   ", "descrição", "ana"],
     )
 
     resultado = cli.opcao_cadastrar(gerenciador)
@@ -135,7 +141,7 @@ def test_opcao_atualizar_tarefa_com_sucesso(monkeypatch):
 
     fornecer_entradas(
         monkeypatch,
-        ["1", "Carlos", "Novo título", "Nova descrição", ""],
+        ["1", "Carlos", "Novo título", "Nova descrição", "", "", "", ""],
     )
 
     resultado = cli.opcao_atualizar(gerenciador)
@@ -152,7 +158,7 @@ def test_opcao_atualizar_preserva_campos_vazios(monkeypatch):
     gerenciador = GerenciadorTarefas()
     gerenciador.cadastrar_tarefa(criar_tarefa())
 
-    fornecer_entradas(monkeypatch, ["1", "", "Novo título", "", ""])
+    fornecer_entradas(monkeypatch, ["1", "", "Novo título", "", "", "", "", ""])
 
     resultado = cli.opcao_atualizar(gerenciador)
 
@@ -178,7 +184,7 @@ def test_opcao_atualizar_sem_novas_informacoes(monkeypatch):
     gerenciador = GerenciadorTarefas()
     gerenciador.cadastrar_tarefa(criar_tarefa())
 
-    fornecer_entradas(monkeypatch, ["1", "", "", "", ""])
+    fornecer_entradas(monkeypatch, ["1", "", "", "", "", "", "", ""])
 
     resultado = cli.opcao_atualizar(gerenciador)
 
@@ -190,7 +196,7 @@ def test_opcao_atualizar_com_valor_invalido(monkeypatch, capsys):
     gerenciador = GerenciadorTarefas()
     gerenciador.cadastrar_tarefa(criar_tarefa())
 
-    fornecer_entradas(monkeypatch, ["1", "", "", "   ", ""])
+    fornecer_entradas(monkeypatch, ["1", "", "", "   ", "", "", "", ""])
 
     resultado = cli.opcao_atualizar(gerenciador)
 
@@ -244,54 +250,33 @@ def test_opcao_remover_id_invalido(monkeypatch, capsys):
 
 # MENU
 
-def test_menu_encerrar_salva_lista(monkeypatch, tmp_path):
-    caminho = tmp_path / "tarefas.json"
-    chamadas_salvar = []
-
-    monkeypatch.setattr(cli, "TAREFAS_FILE", caminho)
-    monkeypatch.setattr(cli, "carregar_tarefas", lambda _: [])
-    monkeypatch.setattr(
-        cli,
-        "salvar_tarefas",
-        lambda tarefas, arquivo: chamadas_salvar.append((list(tarefas), arquivo)),
-    )
+def test_menu_encerrar_sem_tarefas(monkeypatch):
+    gerenciador = GerenciadorTarefas()
     fornecer_entradas(monkeypatch, ["0"])
 
-    cli.menu()
+    cli.menu(gerenciador)
 
-    assert len(chamadas_salvar) == 1
-    assert chamadas_salvar[0] == ([], caminho)
+    assert gerenciador.listar_tarefas() == []
 
 
-def test_menu_cadastrar_e_salvar(monkeypatch, tmp_path, capsys):
-    caminho = tmp_path / "tarefas.json"
-    chamadas_salvar = []
-
-    monkeypatch.setattr(cli, "TAREFAS_FILE", caminho)
-    monkeypatch.setattr(cli, "carregar_tarefas", lambda _: [])
-    monkeypatch.setattr(
-        cli,
-        "salvar_tarefas",
-        lambda tarefas, arquivo: chamadas_salvar.append(list(tarefas)),
-    )
+def test_menu_cadastrar_grava_no_banco(monkeypatch, capsys):
+    gerenciador = GerenciadorTarefas()
     fornecer_entradas(
         monkeypatch,
-        ["1", "1", "estudar python", "revisar testes", "ana", "0"],
+        ["1", "estudar python", "revisar testes", "ana", "", "", "", "0"],
     )
 
-    cli.menu()
+    cli.menu(gerenciador)
 
-    assert len(chamadas_salvar) == 2
-    assert len(chamadas_salvar[0]) == 1
+    assert len(gerenciador.listar_tarefas()) == 1
     assert "TAREFA CADASTRADA COM SUCESSO" in capsys.readouterr().out
 
 
-def test_menu_trata_erro_ao_carregar(monkeypatch, capsys):
-    monkeypatch.setattr(
-        cli,
-        "carregar_tarefas",
-        lambda _: (_ for _ in ()).throw(OSError("Falha de leitura")),
-    )
+def test_menu_trata_erro_ao_abrir_banco(monkeypatch, capsys):
+    def falhar():
+        raise OSError("Falha de leitura")
+
+    monkeypatch.setattr(cli, "criar_gerenciador_padrao", falhar)
 
     cli.menu()
 
@@ -299,101 +284,77 @@ def test_menu_trata_erro_ao_carregar(monkeypatch, capsys):
 
 
 def test_menu_opcao_invalida_e_depois_sair(monkeypatch, capsys):
-    monkeypatch.setattr(cli, "carregar_tarefas", lambda _: [])
-    monkeypatch.setattr(cli, "salvar_tarefas", lambda *_: None)
     fornecer_entradas(monkeypatch, ["99", "0"])
 
-    cli.menu()
+    cli.menu(GerenciadorTarefas())
 
     assert "OPÇÃO INVÁLIDA" in capsys.readouterr().out
 
 
 def test_menu_entrada_nao_numerica_e_depois_sair(monkeypatch, capsys):
-    monkeypatch.setattr(cli, "carregar_tarefas", lambda _: [])
-    monkeypatch.setattr(cli, "salvar_tarefas", lambda *_: None)
     fornecer_entradas(monkeypatch, ["abc", "0"])
 
-    cli.menu()
+    cli.menu(GerenciadorTarefas())
 
     assert "ERRO:" in capsys.readouterr().out
 
 
-def test_menu_salva_apos_atualizacao_e_remocao(monkeypatch):
-    caminho = object()
-    tarefa = criar_tarefa()
-    chamadas_salvar = []
-
-    monkeypatch.setattr(cli, "TAREFAS_FILE", caminho)
-    monkeypatch.setattr(cli, "carregar_tarefas", lambda _: [tarefa])
-    monkeypatch.setattr(
-        cli,
-        "salvar_tarefas",
-        lambda tarefas, arquivo: chamadas_salvar.append(
-            ([item.id for item in tarefas], arquivo)
-        ),
-    )
+def test_menu_atualizacao_e_remocao(monkeypatch):
+    gerenciador = GerenciadorTarefas()
+    gerenciador.cadastrar_tarefa(criar_tarefa())
     fornecer_entradas(
         monkeypatch,
-        ["4", "1", "", "Novo título", "", "", "5", "1", "0"],
+        ["4", "1", "", "Novo título", "", "", "", "", "", "5", "1", "0"],
     )
 
-    cli.menu()
+    cli.menu(gerenciador)
 
-    assert chamadas_salvar == [
-        ([1], caminho),
-        ([], caminho),
-        ([], caminho),
-    ]
+    assert gerenciador.listar_tarefas() == []
 
 
+def test_menu_adicionar_categoria(monkeypatch, capsys):
+    gerenciador = GerenciadorTarefas()
+    fornecer_entradas(monkeypatch, ["6", "Projetos", "0"])
 
-def test_menu_trata_erro_ao_salvar(monkeypatch, capsys):
-    chamadas = 0
+    cli.menu(gerenciador)
 
-    def salvar_com_falha_na_primeira_tentativa(*args):
-        nonlocal chamadas
-        chamadas += 1
-
-        if chamadas == 1:
-            raise PermissionError("Sem permissão")
-
-    monkeypatch.setattr(cli, "carregar_tarefas", lambda _: [])
-    monkeypatch.setattr(cli, "salvar_tarefas", salvar_com_falha_na_primeira_tentativa)
-    fornecer_entradas(monkeypatch, ["0", "0"])
-
-    cli.menu()
-
-    assert chamadas == 2
-    assert "Sem permissão" in capsys.readouterr().out
+    assert "Projetos" in gerenciador.listar_categorias()
+    assert "ADICIONADA" in capsys.readouterr().out
 
 
-def test_menu_despacha_listagem_busca_e_trata_falhas(
-    monkeypatch,
-    capsys,
-):
-    tarefa = criar_tarefa()
-    monkeypatch.setattr(cli, "carregar_tarefas", lambda _: [tarefa])
-    monkeypatch.setattr(cli, "salvar_tarefas", lambda *_: None)
+def test_menu_despacha_listagem_busca_e_trata_falhas(monkeypatch, capsys):
+    gerenciador = GerenciadorTarefas()
+    gerenciador.cadastrar_tarefa(criar_tarefa())
 
     fornecer_entradas(
         monkeypatch,
         [
-            "2",       # Listar
-            "3", "1",  # Buscar tarefa existente
-            "4", "99", # Atualizar tarefa inexistente
-            "5", "99", # Remover tarefa inexistente
-            "1", "abc", # Cadastro com ID inválido
-            "0",       # Sair
+            "2",        # Listar
+            "3", "1",   # Buscar tarefa existente
+            "4", "99",  # Atualizar tarefa inexistente
+            "5", "99",  # Remover tarefa inexistente
+            "1", "   ", # Cadastro com título vazio
+            "0",        # Sair
         ],
     )
 
-    cli.menu()
+    cli.menu(gerenciador)
 
     saida = capsys.readouterr().out
-
     assert "Estudar Python" in saida
     assert "NÃO ENCONTRADA" in saida
     assert "ERRO:" in saida
+
+
+def test_opcao_adicionar_categoria_duplicada(monkeypatch, capsys):
+    gerenciador = GerenciadorTarefas()
+    fornecer_entradas(monkeypatch, ["Trabalho"])
+
+    resultado = cli.opcao_adicionar_categoria(gerenciador)
+
+    assert resultado is False
+    assert "ERRO:" in capsys.readouterr().out
+
 
 def test_opcao_atualizar_com_dados_iguais_retorna_false(monkeypatch):
     gerenciador = GerenciadorTarefas()
@@ -402,24 +363,27 @@ def test_opcao_atualizar_com_dados_iguais_retorna_false(monkeypatch):
 
     fornecer_entradas(
         monkeypatch,
-        ["1", "Ana", "Estudar Python", "Revisar conceitos", ""]
+        ["1", "Ana", "Estudar Python", "Revisar conceitos", "", "", "", ""]
     )
 
     resultado = cli.opcao_atualizar(gerenciador)
 
     assert resultado is False
-    assert tarefa.responsavel == "Ana"
-    assert tarefa.titulo == "Estudar Python"
-    assert tarefa.descricao == "Revisar conceitos"
+    gravada = gerenciador.buscar_tarefa_por_id(1)
+    assert gravada.responsavel == "Ana"
+    assert gravada.titulo == "Estudar Python"
+    assert gravada.descricao == "Revisar conceitos"
 
 def test_opcao_atualizar_status(monkeypatch):
     gerenciador = GerenciadorTarefas()
     tarefa = criar_tarefa()
     gerenciador.cadastrar_tarefa(tarefa)
 
-    fornecer_entradas(monkeypatch, ["1", "", "", "", "Concluído"])
+    fornecer_entradas(monkeypatch, ["1", "", "", "", "Concluído", "", "", ""])
 
     resultado = cli.opcao_atualizar(gerenciador)
 
     assert resultado is True
-    assert tarefa.status == "Concluído"
+    gravada = gerenciador.buscar_tarefa_por_id(1)
+    assert gravada.status == "Concluído"
+    assert gravada.concluida_em is not None

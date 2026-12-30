@@ -159,7 +159,7 @@ textarea { resize: vertical; }
 .botao.perigo:hover { border-color: var(--perigo); }
 
 .mensagem {
-  margin: 16px 0 0;
+  margin: 0 0 16px;
   padding: 10px 12px;
   border-radius: 8px;
   font-size: 0.9rem;
@@ -242,8 +242,92 @@ textarea { resize: vertical; }
 
 .rodape code { color: var(--destaque); }
 
+/* Botão de abrir o formulário: só existe no celular. */
+.botao-nova-tarefa { display: none; }
+
+.campos-lado-a-lado {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.categorias {
+  margin-top: 24px;
+  border-top: 1px solid var(--painel-borda);
+  padding-top: 16px;
+}
+
+.categorias h3 { margin: 0 0 10px; font-size: 0.95rem; }
+
+.categorias-lista {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.categoria-chip {
+  border: 1px solid var(--painel-borda);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 0.8rem;
+  color: var(--texto-suave);
+}
+
+.categorias-adicionar {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+}
+
+.filtros {
+  margin-top: 12px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.cartao.vencida { border-left-color: var(--perigo); }
+
+.cartao-meta {
+  margin: 10px 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  font-size: 0.8rem;
+}
+
+.selo {
+  border: 1px solid var(--painel-borda);
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-weight: 600;
+}
+
+.selo.prioridade-alta { color: var(--perigo); border-color: var(--perigo); }
+.selo.prioridade-media { color: var(--pendente); border-color: var(--pendente); }
+.selo.prioridade-baixa { color: var(--concluido); border-color: var(--concluido); }
+.selo-categoria { color: var(--texto-suave); font-weight: 400; }
+
+.prazo { color: var(--texto-suave); }
+.prazo.vencido { color: var(--perigo); font-weight: 700; }
+
 @media (max-width: 800px) {
-  .layout { grid-template-columns: 1fr; }
+  .layout { grid-template-columns: 1fr; padding: 16px 12px; gap: 16px; }
   .lista-cabecalho input { max-width: none; }
   .contador { min-width: 70px; padding: 8px 10px; }
+  .contadores { width: 100%; }
+  .contador { flex: 1; }
+
+  /* Celular: a tela principal é a lista. O formulário só aparece
+     quando o botão "+ Nova tarefa" (ou Editar) abre o painel. */
+  .botao-nova-tarefa {
+    display: block;
+    width: 100%;
+    padding: 14px;
+    font-size: 1rem;
+  }
+  .formulario-painel { display: none; }
+  .formulario-painel.aberto { display: block; }
 }

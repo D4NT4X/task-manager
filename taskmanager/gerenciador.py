@@ -1,64 +1,115 @@
-from taskmanager.tarefa import OPCOES_STATUS, Tarefa
+"""Camada de serviço do Task Manager.
+
+CLI, API, interface web e o futuro bot falam só com o GerenciadorTarefas;
+as regras (validação, concluida_em, vencidas) moram aqui, e o acesso ao
+SQLite mora no repositório.
+"""
+
+from datetime import datetime, timedelta
+from pathlib import Path
+
+from taskmanager import config
+from taskmanager.repositorio import RepositorioTarefas
+from taskmanager.tarefa import OPCOES_PRIORIDADE, OPCOES_STATUS, Tarefa
+
+# Sentinela para distinguir "não mexer no prazo" de "limpar o prazo" (None).
+_MANTER = object()
 
 
 class GerenciadorTarefas:
 
-    def __init__(self) -> None:
-        self._dados = {}
+    def __init__(self, repositorio: RepositorioTarefas | None = None) -> None:
+        # Sem repositório informado, usa banco em memória: quem constrói o
+        # gerenciador assim (testes, por exemplo) nunca toca nos dados reais.
+        # A aplicação de verdade usa criar_gerenciador_padrao().
+        self.repositorio = repositorio or RepositorioTarefas(":memory:")
 
+    # -- cadastro --------------------------------------------------------
 
-    def cadastrar_tarefa(self,obj:Tarefa):
+    def cadastrar_tarefa(self, obj: Tarefa) -> Tarefa:
         if not isinstance(obj, Tarefa):
             raise TypeError('\nAPENAS INSTÂNCIAS DE TAREFAS PODEM SER CADASTRADAS.')
-        if obj.id in self._dados:
-            raise ValueError(f"TAREFA COM ID {obj.id} JÁ CADASTRADO.")
+        if obj.status == "Concluído" and obj.concluida_em is None:
+            obj.concluida_em = datetime.now()
+        # ID 0 significa "novo cadastro": o banco gera o ID.
+        # ID maior que 0 é preservado (migração e testes antigos).
+        return self.repositorio.inserir(obj, preservar_id=obj.id > 0)
 
-        self._dados[obj.id] = obj
+    def criar_tarefa(self, titulo, descricao, responsavel, prazo=None,
+                     prioridade="Média", categoria="Pessoal",
+                     status="Pendente") -> Tarefa:
+        tarefa = Tarefa(
+            0, titulo, descricao, responsavel,
+            status=status, prazo=prazo, prioridade=prioridade,
+            categoria=categoria,
+        )
+        return self.cadastrar_tarefa(tarefa)
 
+    def carregar_tarefas(self, lista_tarefas: list):
+        for item in lista_tarefas:
+            self.cadastrar_tarefa(item)
 
-    def limpar(self) -> None:
-        self._dados.clear()
+    # -- consulta --------------------------------------------------------
 
+    def listar_tarefas(self, status=None, categoria=None, prioridade=None,
+                       vencidas=False) -> list[Tarefa]:
+        if status is not None and status not in OPCOES_STATUS:
+            raise ValueError(
+                f"\nSTATUS INVÁLIDO: {status!r}. "
+                f"OPÇÕES: {', '.join(OPCOES_STATUS)}."
+            )
+        if prioridade is not None and prioridade not in OPCOES_PRIORIDADE:
+            raise ValueError(
+                f"\nPRIORIDADE INVÁLIDA: {prioridade!r}. "
+                f"OPÇÕES: {', '.join(OPCOES_PRIORIDADE)}."
+            )
+        return self.repositorio.listar(
+            status=status, categoria=categoria,
+            prioridade=prioridade, vencidas=vencidas,
+        )
 
-    def listar_tarefas(self) -> list[Tarefa]:
-        return list(self._dados.values())
-
-
-    def buscar_tarefa_por_id(self, id_tarefa:int) -> Tarefa | None:
+    def buscar_tarefa_por_id(self, id_tarefa: int) -> Tarefa | None:
         if not isinstance(id_tarefa, int) or isinstance(id_tarefa, bool):
             raise TypeError('\nO ID PRECISA SER UM NÚMERO INTEIRO.')
         if id_tarefa < 0:
             raise ValueError('\nAPENAS NÚMEROS POSITIVOS SÃO PERMITIDOS.')
-        
-        return self._dados.get(id_tarefa)
+        return self.repositorio.buscar(id_tarefa)
 
+    def tarefas_vencidas(self) -> list[Tarefa]:
+        return self.repositorio.listar(vencidas=True)
+
+    def tarefas_vencendo(self, dentro_de: timedelta = timedelta(hours=24)):
+        """Não concluídas vencidas ou com prazo até agora + `dentro_de`.
+
+        Consulta preparada para o futuro bot de lembretes.
+        """
+        return self.repositorio.listar_com_prazo_ate(datetime.now() + dentro_de)
+
+    # -- atualização -----------------------------------------------------
 
     def normalizar_texto(self, texto: str | None):
         if texto is None:
             return None
-        if not isinstance(texto, str | None):
+        if not isinstance(texto, str):
             raise TypeError("\nAPENAS TEXTOS SÃO PERMITIDOS!")
-        
         texto_normalizado = " ".join(texto.split())
-
         if not texto_normalizado:
             raise ValueError("\nCAMPOS NÃO PODEM SER VAZIOS OU CONTER APENAS ESPAÇOS.")
-        
         return texto_normalizado
 
-        
-    def atualizar_tarefa(self, 
-                         id_tarefa:int,
-                         responsavel: str | None = None,
-                         titulo: str | None = None,
-                         descricao: str | None = None,
-                         status: str | None = None
-                         ) -> Tarefa:
-
-
-        tarefa = self.buscar_tarefa_por_id(id_tarefa)
-
-        if tarefa is None:
+    def atualizar_tarefa(
+        self,
+        id_tarefa: int,
+        responsavel: str | None = None,
+        titulo: str | None = None,
+        descricao: str | None = None,
+        status: str | None = None,
+        prazo=_MANTER,
+        prioridade: str | None = None,
+        categoria: str | None = None,
+    ) -> Tarefa:
+        atual = self.buscar_tarefa_por_id(id_tarefa)
+        if atual is None:
             raise ValueError(f"\nTAREFA COM ID {id_tarefa} NÃO ENCONTRADA.")
 
         if status is not None and status not in OPCOES_STATUS:
@@ -66,42 +117,91 @@ class GerenciadorTarefas:
                 f"\nSTATUS INVÁLIDO: {status!r}. "
                 f"OPÇÕES: {', '.join(OPCOES_STATUS)}."
             )
+        if prioridade is not None and prioridade not in OPCOES_PRIORIDADE:
+            raise ValueError(
+                f"\nPRIORIDADE INVÁLIDA: {prioridade!r}. "
+                f"OPÇÕES: {', '.join(OPCOES_PRIORIDADE)}."
+            )
 
-        novo_responsavel = self.normalizar_texto(responsavel)
-        novo_titulo = self.normalizar_texto(titulo)
-        nova_descricao = self.normalizar_texto(descricao)        
+        # Monta a tarefa nova validando tudo antes de gravar: se algo for
+        # inválido, o banco continua com os dados antigos.
+        novo_status = status if status is not None else atual.status
+        if novo_status == "Concluído":
+            concluida_em = atual.concluida_em or datetime.now()
+        else:
+            concluida_em = None
 
-        if (novo_responsavel is None and nova_descricao is None
-                and novo_titulo is None and status is None):
-            return tarefa
+        atualizada = Tarefa(
+            atual.id,
+            self.normalizar_texto(titulo) or atual.titulo,
+            self.normalizar_texto(descricao) or atual.descricao,
+            self.normalizar_texto(responsavel) or atual.responsavel,
+            status=novo_status,
+            prazo=atual.prazo if prazo is _MANTER else prazo,
+            prioridade=prioridade if prioridade is not None else atual.prioridade,
+            categoria=(
+                self.normalizar_texto(categoria)
+                if categoria is not None else atual.categoria
+            ),
+            criada_em=atual.criada_em,
+            concluida_em=concluida_em,
+        )
+        return self.repositorio.atualizar(atualizada)
 
-        if novo_responsavel is not None:
-            tarefa.responsavel = novo_responsavel
-
-        if novo_titulo is not None:
-            tarefa.titulo = novo_titulo
-
-        if nova_descricao is not None:
-            tarefa.descricao = nova_descricao
-
-        if status is not None:
-            tarefa.status = status
-
-        return tarefa
-
-    def remover_tarefa(self, id_tarefa:int) -> Tarefa:
-
-        tarefa = self.buscar_tarefa_por_id(id_tarefa)
-
-        if tarefa is None:
+    def remover_tarefa(self, id_tarefa: int) -> Tarefa:
+        removida = self.repositorio.remover(
+            self._validar_id(id_tarefa)
+        )
+        if removida is None:
             raise ValueError(f"TAREFA COM ID {id_tarefa} NÃO ENCONTRADA.")
+        return removida
 
-        del self._dados[id_tarefa]
+    def _validar_id(self, id_tarefa):
+        if not isinstance(id_tarefa, int) or isinstance(id_tarefa, bool):
+            raise TypeError('\nO ID PRECISA SER UM NÚMERO INTEIRO.')
+        if id_tarefa < 0:
+            raise ValueError('\nAPENAS NÚMEROS POSITIVOS SÃO PERMITIDOS.')
+        return id_tarefa
 
-        return tarefa
+    def limpar(self) -> None:
+        self.repositorio.limpar_tarefas()
+
+    # -- categorias ------------------------------------------------------
+
+    def listar_categorias(self) -> list[str]:
+        return self.repositorio.listar_categorias()
+
+    def adicionar_categoria(self, nome: str) -> str:
+        nome = self.normalizar_texto(nome)
+        if nome is None:
+            raise ValueError("\nO nome da categoria não pode ficar em branco!")
+        return self.repositorio.adicionar_categoria(nome)
+
+    # -- migração --------------------------------------------------------
+
+    def migrar_json_legado(self, caminho_json) -> int:
+        """Importa o dados/tarefas.json antigo se o banco estiver vazio.
+
+        Preserva IDs e status, mantém o JSON intacto como backup e não
+        faz nada se o banco já tiver tarefas ou o JSON não existir.
+        Retorna quantas tarefas foram importadas.
+        """
+        caminho = Path(caminho_json)
+        if self.repositorio.contar_tarefas() > 0 or not caminho.exists():
+            return 0
+        from taskmanager.persistencia import carregar_tarefas
+
+        tarefas = carregar_tarefas(caminho)
+        if not tarefas:
+            return 0
+        return self.repositorio.importar(tarefas)
+
+    def fechar(self):
+        self.repositorio.fechar()
 
 
-    def carregar_tarefas(self, lista_tarefas:list):
-
-        for item in lista_tarefas:
-            self.cadastrar_tarefa(item)
+def criar_gerenciador_padrao() -> GerenciadorTarefas:
+    """Gerenciador da aplicação real: banco em dados/ + migração do JSON."""
+    gerenciador = GerenciadorTarefas(RepositorioTarefas(config.BANCO_FILE))
+    gerenciador.migrar_json_legado(config.TAREFAS_FILE)
+    return gerenciador

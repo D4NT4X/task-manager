@@ -6,19 +6,31 @@ const CLASSE_STATUS = {
   "Em andamento": "status-andamento",
   "Concluído": "status-concluido",
 };
+const CLASSE_PRIORIDADE = {
+  "Baixa": "prioridade-baixa",
+  "Média": "prioridade-media",
+  "Alta": "prioridade-alta",
+};
 
 let tarefas = [];
+let categorias = [];
 let filtro = "Todas";
 let busca = "";
+let filtroCategoria = "";
+let filtroPrioridade = "";
 let editandoId = null;
 
 const listaEl = document.getElementById("lista");
 const vazioEl = document.getElementById("vazio");
 const mensagemEl = document.getElementById("mensagem");
 const formularioEl = document.getElementById("formulario");
+const painelEl = document.getElementById("painel-formulario");
+const botaoNovaTarefaEl = document.getElementById("botao-nova-tarefa");
 const formularioTituloEl = document.getElementById("formulario-titulo");
 const botaoSalvarEl = document.getElementById("botao-salvar");
 const botaoCancelarEl = document.getElementById("botao-cancelar");
+const categoriaEl = document.getElementById("categoria");
+const filtroCategoriaEl = document.getElementById("filtro-categoria");
 
 async function api(caminho, opcoes = {}) {
   const resposta = await fetch(caminho, {
@@ -46,6 +58,18 @@ function mostrarMensagem(texto, erro = false) {
   );
 }
 
+/* Painel do formulário: no celular ele abre/fecha pelo botão
+   "+ Nova tarefa"; no computador o CSS mantém o painel sempre visível. */
+function definirPainelAberto(aberto) {
+  painelEl.classList.toggle("aberto", aberto);
+  botaoNovaTarefaEl.setAttribute("aria-expanded", String(aberto));
+  botaoNovaTarefaEl.textContent = aberto ? "Fechar formulário" : "+ Nova tarefa";
+}
+
+botaoNovaTarefaEl.addEventListener("click", () => {
+  definirPainelAberto(!painelEl.classList.contains("aberto"));
+});
+
 function atualizarContadores() {
   document.getElementById("total-todas").textContent = tarefas.length;
   document.getElementById("total-pendente").textContent =
@@ -60,6 +84,8 @@ function tarefasVisiveis() {
   const termo = busca.trim().toLowerCase();
   return tarefas.filter((tarefa) => {
     if (filtro !== "Todas" && tarefa.status !== filtro) return false;
+    if (filtroCategoria && tarefa.categoria !== filtroCategoria) return false;
+    if (filtroPrioridade && tarefa.prioridade !== filtroPrioridade) return false;
     if (!termo) return true;
     return [tarefa.titulo, tarefa.descricao, tarefa.responsavel]
       .some((campo) => campo.toLowerCase().includes(termo));
@@ -73,14 +99,49 @@ function elemento(tag, classe, texto) {
   return el;
 }
 
+function formatarDataHora(iso) {
+  const data = new Date(iso);
+  return data.toLocaleString("pt-BR", {
+    day: "2-digit", month: "2-digit", year: "numeric",
+    hour: "2-digit", minute: "2-digit",
+  });
+}
+
+function estaVencida(tarefa) {
+  return tarefa.prazo && tarefa.status !== "Concluído"
+    && new Date(tarefa.prazo) < new Date();
+}
+
 function criarCartao(tarefa) {
-  const cartao = elemento("article", `cartao ${CLASSE_STATUS[tarefa.status]}`);
+  const vencida = estaVencida(tarefa);
+  const cartao = elemento(
+    "article",
+    `cartao ${CLASSE_STATUS[tarefa.status]}${vencida ? " vencida" : ""}`
+  );
 
   const topo = elemento("div", "cartao-topo");
   topo.append(
     elemento("h3", "cartao-titulo", tarefa.titulo),
     elemento("span", "cartao-id", `#${tarefa.id}`)
   );
+
+  const meta = elemento("div", "cartao-meta");
+  meta.append(
+    elemento("span", `selo ${CLASSE_PRIORIDADE[tarefa.prioridade]}`, tarefa.prioridade),
+    elemento("span", "selo selo-categoria", tarefa.categoria)
+  );
+  if (tarefa.prazo) {
+    meta.append(elemento(
+      "span",
+      vencida ? "prazo vencido" : "prazo",
+      `${vencida ? "Vencida" : "Prazo"} · ${formatarDataHora(tarefa.prazo)}`
+    ));
+  }
+  if (tarefa.status === "Concluído" && tarefa.concluida_em) {
+    meta.append(elemento(
+      "span", "prazo", `Concluída em ${formatarDataHora(tarefa.concluida_em)}`
+    ));
+  }
 
   const responsavel = elemento("p", "cartao-responsavel");
   responsavel.append(
@@ -109,7 +170,13 @@ function criarCartao(tarefa) {
   botaoExcluir.addEventListener("click", () => excluirTarefa(tarefa));
 
   acoes.append(seletor, botaoEditar, botaoExcluir);
-  cartao.append(topo, elemento("p", "cartao-descricao", tarefa.descricao), responsavel, acoes);
+  cartao.append(
+    topo,
+    elemento("p", "cartao-descricao", tarefa.descricao),
+    meta,
+    responsavel,
+    acoes
+  );
   return cartao;
 }
 
@@ -120,15 +187,52 @@ function renderizar() {
   vazioEl.classList.toggle("oculto", visiveis.length > 0);
   if (visiveis.length === 0) {
     vazioEl.textContent = tarefas.length === 0
-      ? "Nenhuma tarefa por aqui. Cadastre a primeira no formulário ao lado."
+      ? "Nenhuma tarefa cadastrada."
       : "Nenhuma tarefa encontrada com esse filtro ou busca.";
   }
 }
 
+function renderizarCategorias() {
+  const selecionada = categoriaEl.value;
+  categoriaEl.replaceChildren(...categorias.map((nome) => {
+    const opcao = elemento("option", null, nome);
+    opcao.value = nome;
+    return opcao;
+  }));
+  if (categorias.includes(selecionada)) categoriaEl.value = selecionada;
+  else if (categorias.includes("Pessoal")) categoriaEl.value = "Pessoal";
+
+  const filtroAtual = filtroCategoriaEl.value;
+  const todas = elemento("option", null, "Todas as categorias");
+  todas.value = "";
+  filtroCategoriaEl.replaceChildren(todas, ...categorias.map((nome) => {
+    const opcao = elemento("option", null, nome);
+    opcao.value = nome;
+    return opcao;
+  }));
+  filtroCategoriaEl.value = categorias.includes(filtroAtual) ? filtroAtual : "";
+  filtroCategoria = filtroCategoriaEl.value;
+
+  document.getElementById("categorias-lista").replaceChildren(
+    ...categorias.map((nome) => elemento("span", "categoria-chip", nome))
+  );
+}
+
+async function carregarCategorias() {
+  const dados = await api("/categorias");
+  categorias = dados.map((categoria) => categoria.nome);
+  renderizarCategorias();
+}
+
 async function carregarTarefas() {
+  tarefas = await api("/tarefas");
+  renderizar();
+}
+
+async function carregarTudo() {
   try {
-    tarefas = await api("/tarefas");
-    renderizar();
+    await carregarCategorias();
+    await carregarTarefas();
   } catch (erro) {
     mostrarMensagem(erro.message, true);
   }
@@ -153,19 +257,27 @@ function iniciarEdicao(tarefa) {
   document.getElementById("titulo").value = tarefa.titulo;
   document.getElementById("descricao").value = tarefa.descricao;
   document.getElementById("responsavel").value = tarefa.responsavel;
+  document.getElementById("prazo").value = tarefa.prazo
+    ? tarefa.prazo.slice(0, 16) : "";
+  document.getElementById("prioridade").value = tarefa.prioridade;
+  categoriaEl.value = tarefa.categoria;
   formularioTituloEl.textContent = `Editando tarefa #${tarefa.id}`;
   botaoSalvarEl.textContent = "Salvar alterações";
   botaoCancelarEl.classList.remove("oculto");
+  definirPainelAberto(true);
+  painelEl.scrollIntoView({ behavior: "smooth", block: "start" });
   document.getElementById("titulo").focus();
-  window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
 function cancelarEdicao() {
   editandoId = null;
   formularioEl.reset();
+  document.getElementById("prioridade").value = "Média";
+  if (categorias.includes("Pessoal")) categoriaEl.value = "Pessoal";
   formularioTituloEl.textContent = "Nova tarefa";
   botaoSalvarEl.textContent = "Cadastrar tarefa";
   botaoCancelarEl.classList.add("oculto");
+  definirPainelAberto(false);
 }
 
 async function excluirTarefa(tarefa) {
@@ -182,17 +294,23 @@ async function excluirTarefa(tarefa) {
 
 formularioEl.addEventListener("submit", async (evento) => {
   evento.preventDefault();
+  const prazo = document.getElementById("prazo").value;
   const dados = {
     titulo: document.getElementById("titulo").value.trim(),
     descricao: document.getElementById("descricao").value.trim(),
     responsavel: document.getElementById("responsavel").value.trim(),
+    prazo: prazo || null,
+    prioridade: document.getElementById("prioridade").value,
+    categoria: categoriaEl.value,
   };
   try {
     if (editandoId === null) {
       await api("/tarefas", { method: "POST", body: JSON.stringify(dados) });
       mostrarMensagem("Tarefa cadastrada.");
     } else {
-      await api(`/tarefas/${editandoId}`, { method: "PUT", body: JSON.stringify(dados) });
+      await api(`/tarefas/${editandoId}`, {
+        method: "PUT", body: JSON.stringify(dados),
+      });
       mostrarMensagem(`Tarefa #${editandoId} atualizada.`);
     }
     cancelarEdicao();
@@ -203,6 +321,32 @@ formularioEl.addEventListener("submit", async (evento) => {
 });
 
 botaoCancelarEl.addEventListener("click", cancelarEdicao);
+
+async function adicionarCategoria() {
+  const campo = document.getElementById("nova-categoria");
+  const nome = campo.value.trim();
+  if (!nome) return;
+  try {
+    const criada = await api("/categorias", {
+      method: "POST", body: JSON.stringify({ nome }),
+    });
+    campo.value = "";
+    await carregarCategorias();
+    categoriaEl.value = criada.nome;
+    mostrarMensagem(`Categoria "${criada.nome}" adicionada.`);
+  } catch (erro) {
+    mostrarMensagem(erro.message, true);
+  }
+}
+
+document.getElementById("botao-adicionar-categoria")
+  .addEventListener("click", adicionarCategoria);
+document.getElementById("nova-categoria").addEventListener("keydown", (evento) => {
+  if (evento.key === "Enter") {
+    evento.preventDefault();
+    adicionarCategoria();
+  }
+});
 
 document.querySelectorAll(".contador").forEach((botao) => {
   botao.addEventListener("click", () => {
@@ -219,4 +363,14 @@ document.getElementById("busca").addEventListener("input", (evento) => {
   renderizar();
 });
 
-carregarTarefas();
+filtroCategoriaEl.addEventListener("change", (evento) => {
+  filtroCategoria = evento.target.value;
+  renderizar();
+});
+
+document.getElementById("filtro-prioridade").addEventListener("change", (evento) => {
+  filtroPrioridade = evento.target.value;
+  renderizar();
+});
+
+carregarTudo();

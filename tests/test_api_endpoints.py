@@ -3,18 +3,22 @@ import pytest
 from fastapi.testclient import TestClient
 
 import taskmanager.api.main as main
-from taskmanager.api.dependencies import gerenciador
+from taskmanager.api.dependencies import get_gerenciador
+from taskmanager.gerenciador import GerenciadorTarefas
+from taskmanager.repositorio import RepositorioTarefas
 
 
 @pytest.fixture
-def client(monkeypatch, tmp_path):
-    monkeypatch.setattr(main, "TAREFAS_FILE", tmp_path / "tarefas.json")
-    gerenciador.limpar()
+def client(tmp_path):
+    # Banco temporário isolado: os testes nunca tocam em dados/.
+    gerenciador = GerenciadorTarefas(RepositorioTarefas(tmp_path / "teste.db"))
+    main.app.dependency_overrides[get_gerenciador] = lambda: gerenciador
 
     with TestClient(main.app) as cliente:
         yield cliente
 
-    gerenciador.limpar()
+    main.app.dependency_overrides.clear()
+    gerenciador.fechar()
 
 
 def test_rota_inicial_serve_interface_web(client):
@@ -152,3 +156,120 @@ def test_atualizar_status_invalido_retorna_422(client):
     )
 
     assert resposta.status_code == 422
+
+
+def _cadastrar(client, **extras):
+    dados = {
+        "titulo": "Tarefa",
+        "descricao": "Descrição",
+        "responsavel": "Ana",
+    }
+    dados.update(extras)
+    return client.post("/tarefas", json=dados)
+
+
+def test_cadastrar_tarefa_com_prazo_prioridade_e_categoria(client):
+    resposta = _cadastrar(
+        client,
+        prazo="2030-01-31T09:00:00",
+        prioridade="Alta",
+        categoria="Trabalho",
+    )
+
+    assert resposta.status_code == 201
+    dados = resposta.json()
+    assert dados["prazo"] == "2030-01-31T09:00:00"
+    assert dados["prioridade"] == "Alta"
+    assert dados["categoria"] == "Trabalho"
+    assert dados["criada_em"] is not None
+    assert dados["concluida_em"] is None
+
+
+def test_cadastrar_tarefa_com_categoria_inexistente_retorna_422(client):
+    resposta = _cadastrar(client, categoria="Não Existe")
+    assert resposta.status_code == 422
+
+
+def test_listar_categorias_padrao(client):
+    resposta = client.get("/categorias")
+
+    assert resposta.status_code == 200
+    nomes = [categoria["nome"] for categoria in resposta.json()]
+    assert nomes == ["Trabalho", "Estudos", "Pessoal", "Casa", "Finanças"]
+
+
+def test_criar_categoria_propria(client):
+    resposta = client.post("/categorias", json={"nome": "  Projetos   Pessoais "})
+
+    assert resposta.status_code == 201
+    assert resposta.json() == {"nome": "Projetos Pessoais"}
+
+    nomes = [c["nome"] for c in client.get("/categorias").json()]
+    assert "Projetos Pessoais" in nomes
+
+
+def test_criar_categoria_duplicada_retorna_422(client):
+    assert client.post("/categorias", json={"nome": "Trabalho"}).status_code == 422
+    assert client.post("/categorias", json={"nome": "trabalho"}).status_code == 422
+    assert client.post("/categorias", json={"nome": "   "}).status_code == 422
+
+
+def test_filtros_de_listagem(client):
+    _cadastrar(client, titulo="A", categoria="Trabalho", prioridade="Alta")
+    _cadastrar(client, titulo="B", categoria="Casa", prioridade="Baixa")
+    _cadastrar(client, titulo="C", categoria="Trabalho", prioridade="Baixa")
+
+    por_categoria = client.get("/tarefas", params={"categoria": "Trabalho"}).json()
+    assert [t["titulo"] for t in por_categoria] == ["A", "C"]
+
+    por_prioridade = client.get("/tarefas", params={"prioridade": "Baixa"}).json()
+    assert [t["titulo"] for t in por_prioridade] == ["B", "C"]
+
+    por_status = client.get("/tarefas", params={"status": "Concluído"}).json()
+    assert por_status == []
+
+    assert client.get(
+        "/tarefas", params={"prioridade": "Urgente"}
+    ).status_code == 422
+
+
+def test_filtro_vencidas(client):
+    _cadastrar(client, titulo="Vencida", prazo="2020-01-01T09:00:00")
+    _cadastrar(client, titulo="Futura", prazo="2999-01-01T09:00:00")
+    _cadastrar(client, titulo="Sem prazo")
+    concluida = _cadastrar(
+        client, titulo="Concluída vencida", prazo="2020-01-01T09:00:00"
+    ).json()
+    client.put(f"/tarefas/{concluida['id']}", json={"status": "Concluído"})
+
+    vencidas = client.get("/tarefas", params={"vencidas": True}).json()
+    assert [t["titulo"] for t in vencidas] == ["Vencida"]
+
+
+def test_concluir_grava_concluida_em_e_reabrir_limpa(client):
+    tarefa = _cadastrar(client).json()
+
+    concluida = client.put(
+        f"/tarefas/{tarefa['id']}", json={"status": "Concluído"}
+    ).json()
+    assert concluida["concluida_em"] is not None
+
+    reaberta = client.put(
+        f"/tarefas/{tarefa['id']}", json={"status": "Pendente"}
+    ).json()
+    assert reaberta["concluida_em"] is None
+
+
+def test_atualizar_e_limpar_prazo(client):
+    tarefa = _cadastrar(client, prazo="2030-05-01T10:00:00").json()
+
+    # Sem o campo prazo no corpo, o prazo atual é mantido.
+    mantida = client.put(
+        f"/tarefas/{tarefa['id']}", json={"titulo": "Novo título"}
+    ).json()
+    assert mantida["prazo"] == "2030-05-01T10:00:00"
+
+    limpa = client.put(
+        f"/tarefas/{tarefa['id']}", json={"prazo": None}
+    ).json()
+    assert limpa["prazo"] is None

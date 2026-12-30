@@ -35,7 +35,14 @@
   </header>
 
   <main class="layout">
-    <section class="painel formulario-painel" aria-labelledby="formulario-titulo">
+    <!-- No celular este botão abre/fecha o formulário, para a tela
+         principal ser a lista de tarefas. No computador ele some e o
+         formulário fica fixo à esquerda. -->
+    <button type="button" class="botao primario botao-nova-tarefa" id="botao-nova-tarefa"
+            aria-expanded="false" aria-controls="painel-formulario">+ Nova tarefa</button>
+
+    <section class="painel formulario-painel" id="painel-formulario"
+             aria-labelledby="formulario-titulo">
       <h2 id="formulario-titulo">Nova tarefa</h2>
       <form id="formulario">
         <label for="titulo">Título</label>
@@ -50,19 +57,59 @@
         <input id="responsavel" name="responsavel" type="text" required maxlength="100"
                placeholder="Quem vai fazer?" autocomplete="off">
 
+        <label for="prazo">Prazo (data e hora, opcional)</label>
+        <input id="prazo" name="prazo" type="datetime-local">
+
+        <div class="campos-lado-a-lado">
+          <div>
+            <label for="prioridade">Prioridade</label>
+            <select id="prioridade" name="prioridade">
+              <option>Baixa</option>
+              <option selected>Média</option>
+              <option>Alta</option>
+            </select>
+          </div>
+          <div>
+            <label for="categoria">Categoria</label>
+            <select id="categoria" name="categoria"></select>
+          </div>
+        </div>
+
         <div class="formulario-acoes">
           <button type="submit" class="botao primario" id="botao-salvar">Cadastrar tarefa</button>
           <button type="button" class="botao discreto oculto" id="botao-cancelar">Cancelar edição</button>
         </div>
       </form>
-      <p class="mensagem oculto" id="mensagem" role="status"></p>
+
+      <div class="categorias">
+        <h3>Categorias</h3>
+        <div class="categorias-lista" id="categorias-lista"></div>
+        <div class="categorias-adicionar">
+          <input id="nova-categoria" type="text" maxlength="60"
+                 placeholder="Nova categoria" aria-label="Nome da nova categoria"
+                 autocomplete="off">
+          <button type="button" class="botao" id="botao-adicionar-categoria">Adicionar</button>
+        </div>
+      </div>
     </section>
 
     <section class="lista-secao" aria-labelledby="lista-titulo">
+      <p class="mensagem oculto" id="mensagem" role="status"></p>
       <div class="lista-cabecalho">
         <h2 id="lista-titulo">Tarefas</h2>
         <input id="busca" type="search" placeholder="Buscar por título, descrição ou responsável"
                aria-label="Buscar tarefas">
+      </div>
+      <div class="filtros">
+        <select id="filtro-categoria" aria-label="Filtrar por categoria">
+          <option value="">Todas as categorias</option>
+        </select>
+        <select id="filtro-prioridade" aria-label="Filtrar por prioridade">
+          <option value="">Todas as prioridades</option>
+          <option>Alta</option>
+          <option>Média</option>
+          <option>Baixa</option>
+        </select>
       </div>
       <div id="lista" class="lista"></div>
       <p id="vazio" class="vazio oculto">Nenhuma tarefa cadastrada.</p>

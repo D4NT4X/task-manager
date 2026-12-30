@@ -1,46 +1,37 @@
+from contextlib import asynccontextmanager
 from pathlib import Path as CaminhoArquivo
 
-from fastapi import FastAPI, HTTPException, Path
+from fastapi import Depends, FastAPI, HTTPException, Path
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from taskmanager.api.dependencies import gerenciador
+
+from taskmanager.api.dependencies import get_gerenciador
 from taskmanager.api.schemas import (
+    CategoriaRespostaSchema,
+    CategoriaSchema,
+    PrioridadeTarefa,
+    StatusTarefa,
     TarefaAtualizacaoSchema,
     TarefaRespostaSchema,
     TarefaSchema,
 )
-from taskmanager.tarefa import Tarefa
-from taskmanager.persistencia import (
-    carregar_tarefas,
-    salvar_tarefas,
-    tarefa_para_dict,
-)
-from contextlib import asynccontextmanager
-from taskmanager.config import TAREFAS_FILE
+from taskmanager.gerenciador import GerenciadorTarefas
+from taskmanager.persistencia import tarefa_para_dict
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    dados = carregar_tarefas(TAREFAS_FILE)
-    gerenciador.limpar()
-    gerenciador.carregar_tarefas(dados)
-
+    # Garante banco criado e migração do JSON legado já na subida.
+    # Respeita dependency_overrides para os testes não tocarem em dados/.
+    fabrica = app.dependency_overrides.get(get_gerenciador, get_gerenciador)
+    fabrica()
     yield
-
-def salvar_estado():
-    try:
-        salvar_tarefas(gerenciador.listar_tarefas(), TAREFAS_FILE)
-    except OSError as erro:
-        raise HTTPException(
-            status_code=500,
-            detail="Erro ao salvar os dados."
-        ) from erro
 
 
 app = FastAPI(
     title='Task Manager API',
-    version='1.0.0',
-    lifespan=lifespan
+    version='1.1.0',
+    lifespan=lifespan,
 )
 
 WEB_DIR = CaminhoArquivo(__file__).resolve().parent.parent / 'web'
@@ -51,52 +42,55 @@ app.mount('/static', StaticFiles(directory=WEB_DIR), name='static')
 def inicio():
     return FileResponse(WEB_DIR / 'index.html')
 
+
 @app.get("/health")
 def verificar_saude():
     return {"status": "ok"}
 
+
 @app.get('/tarefas', response_model=list[TarefaRespostaSchema])
-def listar_tarefas():
-    return [tarefa_para_dict(tarefa) for tarefa in gerenciador.listar_tarefas()]
+def listar_tarefas(
+    status: StatusTarefa | None = None,
+    categoria: str | None = None,
+    prioridade: PrioridadeTarefa | None = None,
+    vencidas: bool = False,
+    gerenciador: GerenciadorTarefas = Depends(get_gerenciador),
+):
+    tarefas = gerenciador.listar_tarefas(
+        status=status, categoria=categoria,
+        prioridade=prioridade, vencidas=vencidas,
+    )
+    return [tarefa_para_dict(tarefa) for tarefa in tarefas]
 
 
 @app.post('/tarefas', response_model=TarefaRespostaSchema, status_code=201)
-def cadastrar_tarefas(dados: TarefaSchema):
-    novo_id = max(
-        (tarefa.id for tarefa in gerenciador.listar_tarefas()),
-        default=0
-    ) + 1
-
+def cadastrar_tarefas(
+    dados: TarefaSchema,
+    gerenciador: GerenciadorTarefas = Depends(get_gerenciador),
+):
     try:
-        nova_tarefa = Tarefa(
-            novo_id,
+        nova_tarefa = gerenciador.criar_tarefa(
             dados.titulo,
             dados.descricao,
-            dados.responsavel
+            dados.responsavel,
+            prazo=dados.prazo,
+            prioridade=dados.prioridade,
+            categoria=dados.categoria,
         )
-
-        gerenciador.cadastrar_tarefa(nova_tarefa)
-
     except (ValueError, TypeError) as erro:
-        raise HTTPException(
-            status_code=422,
-            detail=str(erro)
-        ) from erro
-
-    salvar_estado()
+        raise HTTPException(status_code=422, detail=str(erro)) from erro
 
     return tarefa_para_dict(nova_tarefa)
 
-@app.get("/tarefas/{id_tarefa}", response_model=TarefaRespostaSchema)
-def buscar_tarefa(id_tarefa: int = Path(ge=0)):
-    tarefa = gerenciador.buscar_tarefa_por_id(id_tarefa)
 
+@app.get("/tarefas/{id_tarefa}", response_model=TarefaRespostaSchema)
+def buscar_tarefa(
+    id_tarefa: int = Path(ge=0),
+    gerenciador: GerenciadorTarefas = Depends(get_gerenciador),
+):
+    tarefa = gerenciador.buscar_tarefa_por_id(id_tarefa)
     if tarefa is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Tarefa não encontrada."
-        )
-    
+        raise HTTPException(status_code=404, detail="Tarefa não encontrada.")
     return tarefa_para_dict(tarefa)
 
 
@@ -104,15 +98,16 @@ def buscar_tarefa(id_tarefa: int = Path(ge=0)):
 def atualizar_tarefa(
     dados: TarefaAtualizacaoSchema,
     id_tarefa: int = Path(ge=0),
+    gerenciador: GerenciadorTarefas = Depends(get_gerenciador),
 ):
+    if gerenciador.buscar_tarefa_por_id(id_tarefa) is None:
+        raise HTTPException(status_code=404, detail="Tarefa não encontrada.")
 
-    tarefa_existente = gerenciador.buscar_tarefa_por_id(id_tarefa)
-
-    if tarefa_existente is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Tarefa não encontrada."
-        )
+    # prazo só entra na atualização se o campo veio no corpo da requisição:
+    # ausente mantém, null limpa.
+    extras = {}
+    if "prazo" in dados.model_fields_set:
+        extras["prazo"] = dados.prazo
 
     try:
         tarefa = gerenciador.atualizar_tarefa(
@@ -120,29 +115,46 @@ def atualizar_tarefa(
             responsavel=dados.responsavel,
             titulo=dados.titulo,
             descricao=dados.descricao,
-            status=dados.status
+            status=dados.status,
+            prioridade=dados.prioridade,
+            categoria=dados.categoria,
+            **extras,
         )
     except (ValueError, TypeError) as erro:
-        raise HTTPException(status_code=422, detail=str(erro))
+        raise HTTPException(status_code=422, detail=str(erro)) from erro
 
-    salvar_estado()
     return tarefa_para_dict(tarefa)
 
+
 @app.delete("/tarefas/{id_tarefa}")
-def remover_tarefa(id_tarefa: int = Path(ge=0)):
-
-    tarefa_existente = gerenciador.buscar_tarefa_por_id(id_tarefa)
-
-    if tarefa_existente is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Tarefa não encontrada."
-        )
+def remover_tarefa(
+    id_tarefa: int = Path(ge=0),
+    gerenciador: GerenciadorTarefas = Depends(get_gerenciador),
+):
+    if gerenciador.buscar_tarefa_por_id(id_tarefa) is None:
+        raise HTTPException(status_code=404, detail="Tarefa não encontrada.")
 
     tarefa = gerenciador.remover_tarefa(id_tarefa)
-    salvar_estado()
-
     return {
         "mensagem": "Tarefa removida com sucesso.",
-        "id": tarefa.id
+        "id": tarefa.id,
     }
+
+
+@app.get('/categorias', response_model=list[CategoriaRespostaSchema])
+def listar_categorias(
+    gerenciador: GerenciadorTarefas = Depends(get_gerenciador),
+):
+    return [{"nome": nome} for nome in gerenciador.listar_categorias()]
+
+
+@app.post('/categorias', response_model=CategoriaRespostaSchema, status_code=201)
+def cadastrar_categoria(
+    dados: CategoriaSchema,
+    gerenciador: GerenciadorTarefas = Depends(get_gerenciador),
+):
+    try:
+        nome = gerenciador.adicionar_categoria(dados.nome)
+    except (ValueError, TypeError) as erro:
+        raise HTTPException(status_code=422, detail=str(erro)) from erro
+    return {"nome": nome}
