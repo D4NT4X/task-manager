@@ -6,7 +6,7 @@ Gerenciador de tarefas pessoal em Python, com interface web, interface de linha 
 
 Os dados ficam num banco SQLite local (`dados/taskmanager.db`), criado automaticamente na primeira execução. Esse arquivo não é versionado: suas tarefas são suas e não vão parar num commit.
 
-Quem usava a versão anterior, com `dados/tarefas.json`, não perde nada: na primeira execução com o banco vazio, as tarefas do JSON são importadas para o SQLite preservando IDs e status, e o JSON fica intacto como backup.
+Quem usava a versão anterior, com `dados/tarefas.json`, não perde nada: na primeira execução, as tarefas do JSON são importadas para o SQLite preservando IDs e status, e o JSON fica intacto. A importação acontece uma única vez; depois disso, o banco é a fonte dos dados.
 
 ## Funcionalidades
 
@@ -78,7 +78,7 @@ abaixo), dá para subir o servidor sem digitar comando:
 
 - **Windows:** dois cliques em `iniciar.bat`. Ele ativa o ambiente virtual
   se existir, sobe o servidor aberto para a rede local e mostra o
-  endereço deste computador e os IPs da rede para abrir no celular. Se
+  endereço deste computador e o link pronto para abrir no celular. Se
   algo der errado, a janela fica aberta mostrando o erro.
 - **Linux/Mac:** no terminal, na pasta do projeto:
 
@@ -178,6 +178,8 @@ dias são mantidos; os mais antigos são apagados automaticamente. A pasta
 Se um dia precisar restaurar: pare o servidor e a CLI, copie o arquivo
 de backup escolhido por cima de `dados/taskmanager.db` e inicie de novo.
 Se a cópia de hoje já tiver uma exclusão acidental, use a de ontem.
+
+### API REST
 
 | Método | Rota | Descrição |
 |---|---|---|
