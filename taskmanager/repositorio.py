@@ -55,6 +55,13 @@ CREATE TABLE IF NOT EXISTS tarefas (
     arquivada    INTEGER NOT NULL DEFAULT 0 CHECK (arquivada IN (0, 1))
 );
 
+-- Tabela de controle interno: guarda marcas do próprio programa, como
+-- "a migração do JSON antigo já aconteceu", para ela rodar uma vez só.
+CREATE TABLE IF NOT EXISTS meta (
+    chave TEXT PRIMARY KEY,
+    valor TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_tarefas_status ON tarefas(status);
 CREATE INDEX IF NOT EXISTS idx_tarefas_prazo ON tarefas(prazo);
 CREATE INDEX IF NOT EXISTS idx_tarefas_categoria ON tarefas(categoria_id);
@@ -291,6 +298,22 @@ class RepositorioTarefas:
                 f"Categorias: {', '.join(self.listar_categorias())}."
             )
         return linha["id"], linha["nome"]
+
+    # -- controle interno --------------------------------------------------
+
+    def migracao_json_ja_feita(self):
+        with self._conexao() as conexao:
+            linha = conexao.execute(
+                "SELECT valor FROM meta WHERE chave = 'migracao_json'"
+            ).fetchone()
+            return linha is not None
+
+    def marcar_migracao_json_feita(self):
+        with self._conexao() as conexao:
+            conexao.execute(
+                "INSERT OR IGNORE INTO meta (chave, valor) "
+                "VALUES ('migracao_json', 'feita')"
+            )
 
     # -- tarefas ---------------------------------------------------------
 

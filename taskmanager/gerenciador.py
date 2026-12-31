@@ -223,21 +223,28 @@ class GerenciadorTarefas:
     # -- migração --------------------------------------------------------
 
     def migrar_json_legado(self, caminho_json) -> int:
-        """Importa o dados/tarefas.json antigo se o banco estiver vazio.
+        """Importa o dados/tarefas.json antigo uma única vez.
 
-        Preserva IDs e status, mantém o JSON intacto como backup e não
-        faz nada se o banco já tiver tarefas ou o JSON não existir.
+        Na primeira execução, se o banco estiver vazio e o JSON existir,
+        importa preservando IDs e status e mantém o JSON intacto. Depois
+        disso, marca no banco que a migração já aconteceu: apagar todas
+        as tarefas não faz o JSON antigo ser importado de novo ao abrir.
         Retorna quantas tarefas foram importadas.
         """
+        if self.repositorio.migracao_json_ja_feita():
+            return 0
         caminho = Path(caminho_json)
         if self.repositorio.contar_tarefas() > 0 or not caminho.exists():
+            # Banco já em uso (migração é coisa do passado) ou sem JSON
+            # para importar: encerra a migração do mesmo jeito.
+            self.repositorio.marcar_migracao_json_feita()
             return 0
         from taskmanager.persistencia import carregar_tarefas
 
         tarefas = carregar_tarefas(caminho)
-        if not tarefas:
-            return 0
-        return self.repositorio.importar(tarefas)
+        importadas = self.repositorio.importar(tarefas) if tarefas else 0
+        self.repositorio.marcar_migracao_json_feita()
+        return importadas
 
     def fechar(self):
         self.repositorio.fechar()

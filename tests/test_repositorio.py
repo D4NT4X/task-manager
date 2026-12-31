@@ -209,6 +209,47 @@ def test_migracao_sem_json_ou_com_banco_ocupado_nao_faz_nada(tmp_path):
     assert [t.titulo for t in gerenciador.listar_tarefas()] == ["Já existe"]
 
 
+def test_migracao_nao_ressuscita_tarefa_apagada(tmp_path):
+    # Regressão: apagar todas as tarefas e reabrir não pode importar o
+    # JSON antigo de novo. A migração acontece uma vez só.
+    caminho_json = tmp_path / "tarefas.json"
+    caminho_json.write_text(
+        json.dumps([{"id": 1, "titulo": "Antiga", "descricao": "D",
+                     "responsavel": "Ana", "status": "Pendente"}]),
+        encoding="utf-8",
+    )
+    gerenciador = criar_gerenciador(tmp_path)
+    assert gerenciador.migrar_json_legado(caminho_json) == 1
+
+    gerenciador.remover_tarefa(1)
+    assert gerenciador.listar_tarefas() == []
+
+    # Reabrir o programa (novo gerenciador sobre o mesmo banco).
+    reaberto = criar_gerenciador(tmp_path)
+    assert reaberto.migrar_json_legado(caminho_json) == 0
+    assert reaberto.listar_tarefas() == []
+
+
+def test_banco_ja_em_uso_nao_importa_json_depois_de_zerar(tmp_path):
+    # Quem já usava o banco antes desta correção: a primeira abertura
+    # marca a migração como encerrada, e zerar a lista depois também
+    # não ressuscita o JSON antigo.
+    gerenciador = criar_gerenciador(tmp_path)
+    tarefa = gerenciador.criar_tarefa("Atual", "D", "Ana")
+    caminho_json = tmp_path / "tarefas.json"
+    caminho_json.write_text(
+        json.dumps([{"id": 1, "titulo": "Antiga", "descricao": "D",
+                     "responsavel": "Ana", "status": "Pendente"}]),
+        encoding="utf-8",
+    )
+    assert gerenciador.migrar_json_legado(caminho_json) == 0
+
+    gerenciador.remover_tarefa(tarefa.id)
+    reaberto = criar_gerenciador(tmp_path)
+    assert reaberto.migrar_json_legado(caminho_json) == 0
+    assert reaberto.listar_tarefas() == []
+
+
 def test_dict_legado_e_dict_atual_convertem(tmp_path):
     legada = dict_para_tarefa({
         "id": 3, "titulo": "Antiga", "descricao": "D",
