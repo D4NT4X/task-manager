@@ -20,6 +20,42 @@ let filtroCategoria = "";
 let filtroPrioridade = "";
 let editandoId = null;
 
+/* Token de acesso (uso pela rede local): fica guardado no navegador e
+   vai no cabeçalho de todas as chamadas. Sem token configurado no
+   servidor, nada disso aparece e o uso local continua igual. */
+const CHAVE_TOKEN = "taskmanager-token";
+
+function tokenGuardado() {
+  try { return localStorage.getItem(CHAVE_TOKEN); } catch (_) { return null; }
+}
+
+function guardarToken(token) {
+  try {
+    if (token) localStorage.setItem(CHAVE_TOKEN, token);
+    else localStorage.removeItem(CHAVE_TOKEN);
+  } catch (_) { /* navegador sem localStorage: segue sem guardar */ }
+  atualizarBotaoSair();
+}
+
+function atualizarBotaoSair() {
+  document.getElementById("botao-sair")
+    .classList.toggle("oculto", !tokenGuardado());
+}
+
+function mostrarEntrada(mensagemErro = "") {
+  document.getElementById("entrada").classList.remove("oculto");
+  document.getElementById("conteudo").classList.add("oculto");
+  const erroEl = document.getElementById("entrada-erro");
+  erroEl.textContent = mensagemErro;
+  erroEl.classList.toggle("oculto", !mensagemErro);
+  document.getElementById("token").focus();
+}
+
+function esconderEntrada() {
+  document.getElementById("entrada").classList.add("oculto");
+  document.getElementById("conteudo").classList.remove("oculto");
+}
+
 const listaEl = document.getElementById("lista");
 const vazioEl = document.getElementById("vazio");
 const mensagemEl = document.getElementById("mensagem");
@@ -33,10 +69,15 @@ const categoriaEl = document.getElementById("categoria");
 const filtroCategoriaEl = document.getElementById("filtro-categoria");
 
 async function api(caminho, opcoes = {}) {
-  const resposta = await fetch(caminho, {
-    headers: { "Content-Type": "application/json" },
-    ...opcoes,
-  });
+  const cabecalhos = { "Content-Type": "application/json" };
+  const token = tokenGuardado();
+  if (token) cabecalhos["Authorization"] = `Bearer ${token}`;
+  const resposta = await fetch(caminho, { ...opcoes, headers: cabecalhos });
+  if (resposta.status === 401) {
+    // Token ausente ou errado: volta para a tela de entrada.
+    mostrarEntrada(token ? "Token inválido. Confira e tente de novo." : "");
+    throw new Error("Acesso protegido por token.");
+  }
   if (!resposta.ok) {
     let detalhe = "Algo deu errado. Tente de novo.";
     try {
@@ -234,7 +275,9 @@ async function carregarTudo() {
     await carregarCategorias();
     await carregarTarefas();
   } catch (erro) {
-    mostrarMensagem(erro.message, true);
+    if (erro.message !== "Acesso protegido por token.") {
+      mostrarMensagem(erro.message, true);
+    }
   }
 }
 
@@ -373,4 +416,28 @@ document.getElementById("filtro-prioridade").addEventListener("change", (evento)
   renderizar();
 });
 
+document.getElementById("formulario-entrada")
+  .addEventListener("submit", async (evento) => {
+    evento.preventDefault();
+    const campo = document.getElementById("token");
+    guardarToken(campo.value.trim());
+    try {
+      await carregarCategorias();
+      await carregarTarefas();
+      campo.value = "";
+      esconderEntrada();
+    } catch (erro) {
+      // api() já reabriu a entrada com a mensagem; token errado não fica.
+      guardarToken(null);
+    }
+  });
+
+document.getElementById("botao-sair").addEventListener("click", () => {
+  guardarToken(null);
+  tarefas = [];
+  renderizar();
+  mostrarEntrada();
+});
+
+atualizarBotaoSair();
 carregarTudo();

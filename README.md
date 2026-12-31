@@ -17,6 +17,7 @@ Quem usava a versão anterior, com `dados/tarefas.json`, não perde nada: na pri
 - Persistência em SQLite com SQL escrito à mão (`sqlite3` da biblioteca padrão, sem ORM)
 - Validação dos dados na entrada, na CLI, na API e no próprio banco (restrições `CHECK` e chave estrangeira)
 - Interface web adaptativa: no computador o formulário fica fixo ao lado da lista; no celular a tela principal é a lista de tarefas e o formulário abre pelo botão "+ Nova tarefa"
+- Acesso pelo celular na rede local protegido por token (opcional, configurado num arquivo `.env` fora do Git)
 
 ## Requisitos
 
@@ -72,19 +73,57 @@ uvicorn taskmanager.api.main:app --reload
 
 Abra `http://127.0.0.1:8000` no navegador para usar a interface web: cadastrar, filtrar por status, categoria e prioridade, buscar, editar, trocar o status e excluir tarefas na tela. Tarefas vencidas aparecem destacadas em vermelho.
 
-No celular, na mesma rede Wi-Fi, rode o servidor escutando na rede local e abra o endereço do computador:
+### Acesso pelo celular (rede local, com token)
+
+Sem token configurado, a ferramenta é só local e sem login, como no uso
+acima. Para entrar pelo celular, primeiro configure um token de acesso:
+copie o `.env.example` para `.env` na raiz do projeto e troque o valor por
+um token longo e aleatório. Para gerar um:
+
+```bash
+python -c "import secrets; print(secrets.token_urlsafe(32))"
+```
+
+```text
+TASKMANAGER_TOKEN=cole-o-token-gerado-aqui
+```
+
+O `.env` fica fora do Git e nunca deve ser compartilhado. Com o token
+configurado, as rotas de tarefas e categorias exigem o token em cada
+requisição (cabeçalho `Authorization: Bearer <token>` ou
+`X-TaskManager-Token`), e a interface web mostra uma tela de entrada
+pedindo o token, que fica guardado no navegador. A CLI não muda: ela
+acessa o banco direto no computador.
+
+Depois rode o servidor escutando na rede local:
 
 ```bash
 uvicorn taskmanager.api.main:app --host 0.0.0.0 --port 8000
 ```
 
+Descubra o IP do computador na rede: no Windows, rode `ipconfig` no prompt
+de comando e procure o "Endereço IPv4" do adaptador Wi-Fi (algo como
+`192.168.0.10`). Na primeira vez, o firewall do Windows pode perguntar se
+permite o acesso do Python à rede; permita apenas em redes privadas.
+
+No celular, conectado no mesmo Wi-Fi, abra:
+
 ```text
 http://IP-DO-COMPUTADOR:8000
 ```
 
-Atenção: a API ainda não tem autenticação, então qualquer aparelho na sua rede local consegue acessar. Não abra a porta no roteador para a internet.
+Digite o token na tela de entrada uma vez; nas próximas, o navegador
+lembra. O botão "Sair" apaga o token guardado naquele aparelho.
 
-A documentação interativa da API fica em `http://127.0.0.1:8000/docs`.
+Avisos importantes:
+
+- **Sem token, não abra o servidor para a rede** (`--host 0.0.0.0`):
+  qualquer aparelho no seu Wi-Fi conseguiria ler e apagar suas tarefas.
+- Isso é acesso pela **rede local**, com o computador ligado. **Não abra
+  porta no roteador para a internet**: sem HTTPS, o token e os dados
+  viajariam sem criptografia.
+- Com token configurado, a documentação interativa (`/docs`) fica
+  desligada. Sem token, ela abre em `http://127.0.0.1:8000/docs`.
 
 | Método | Rota | Descrição |
 |---|---|---|
@@ -96,6 +135,9 @@ A documentação interativa da API fica em `http://127.0.0.1:8000/docs`.
 | DELETE | `/tarefas/{id}` | Remove uma tarefa |
 | GET | `/categorias` | Lista as categorias |
 | POST | `/categorias` | Adiciona uma categoria |
+
+Com token configurado, inclua o cabeçalho de autenticação nas chamadas,
+por exemplo `-H "Authorization: Bearer SEU-TOKEN"`.
 
 Exemplo de cadastro:
 

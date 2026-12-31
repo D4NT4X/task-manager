@@ -5,7 +5,8 @@ from fastapi import Depends, FastAPI, HTTPException, Path
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from taskmanager.api.dependencies import get_gerenciador
+from taskmanager.api.dependencies import get_gerenciador, verificar_token
+from taskmanager.config import obter_token
 from taskmanager.api.schemas import (
     CategoriaRespostaSchema,
     CategoriaSchema,
@@ -28,10 +29,18 @@ async def lifespan(app: FastAPI):
     yield
 
 
+# Com token configurado, a documentação interativa (/docs, /redoc e o
+# esquema OpenAPI) fica desligada: ela expõe só o formato das rotas, mas
+# não há motivo para mostrá-la na rede. Sem token (uso local), ela abre.
+_TOKEN_CONFIGURADO = obter_token() is not None
+
 app = FastAPI(
     title='Task Manager API',
     version='1.1.0',
     lifespan=lifespan,
+    docs_url=None if _TOKEN_CONFIGURADO else '/docs',
+    redoc_url=None if _TOKEN_CONFIGURADO else '/redoc',
+    openapi_url=None if _TOKEN_CONFIGURADO else '/openapi.json',
 )
 
 WEB_DIR = CaminhoArquivo(__file__).resolve().parent.parent / 'web'
@@ -48,7 +57,8 @@ def verificar_saude():
     return {"status": "ok"}
 
 
-@app.get('/tarefas', response_model=list[TarefaRespostaSchema])
+@app.get('/tarefas', response_model=list[TarefaRespostaSchema],
+         dependencies=[Depends(verificar_token)])
 def listar_tarefas(
     status: StatusTarefa | None = None,
     categoria: str | None = None,
@@ -63,7 +73,8 @@ def listar_tarefas(
     return [tarefa_para_dict(tarefa) for tarefa in tarefas]
 
 
-@app.post('/tarefas', response_model=TarefaRespostaSchema, status_code=201)
+@app.post('/tarefas', response_model=TarefaRespostaSchema, status_code=201,
+          dependencies=[Depends(verificar_token)])
 def cadastrar_tarefas(
     dados: TarefaSchema,
     gerenciador: GerenciadorTarefas = Depends(get_gerenciador),
@@ -83,7 +94,8 @@ def cadastrar_tarefas(
     return tarefa_para_dict(nova_tarefa)
 
 
-@app.get("/tarefas/{id_tarefa}", response_model=TarefaRespostaSchema)
+@app.get("/tarefas/{id_tarefa}", response_model=TarefaRespostaSchema,
+         dependencies=[Depends(verificar_token)])
 def buscar_tarefa(
     id_tarefa: int = Path(ge=0),
     gerenciador: GerenciadorTarefas = Depends(get_gerenciador),
@@ -94,7 +106,8 @@ def buscar_tarefa(
     return tarefa_para_dict(tarefa)
 
 
-@app.put("/tarefas/{id_tarefa}", response_model=TarefaRespostaSchema)
+@app.put("/tarefas/{id_tarefa}", response_model=TarefaRespostaSchema,
+         dependencies=[Depends(verificar_token)])
 def atualizar_tarefa(
     dados: TarefaAtualizacaoSchema,
     id_tarefa: int = Path(ge=0),
@@ -126,7 +139,7 @@ def atualizar_tarefa(
     return tarefa_para_dict(tarefa)
 
 
-@app.delete("/tarefas/{id_tarefa}")
+@app.delete("/tarefas/{id_tarefa}", dependencies=[Depends(verificar_token)])
 def remover_tarefa(
     id_tarefa: int = Path(ge=0),
     gerenciador: GerenciadorTarefas = Depends(get_gerenciador),
@@ -141,14 +154,16 @@ def remover_tarefa(
     }
 
 
-@app.get('/categorias', response_model=list[CategoriaRespostaSchema])
+@app.get('/categorias', response_model=list[CategoriaRespostaSchema],
+         dependencies=[Depends(verificar_token)])
 def listar_categorias(
     gerenciador: GerenciadorTarefas = Depends(get_gerenciador),
 ):
     return [{"nome": nome} for nome in gerenciador.listar_categorias()]
 
 
-@app.post('/categorias', response_model=CategoriaRespostaSchema, status_code=201)
+@app.post('/categorias', response_model=CategoriaRespostaSchema, status_code=201,
+          dependencies=[Depends(verificar_token)])
 def cadastrar_categoria(
     dados: CategoriaSchema,
     gerenciador: GerenciadorTarefas = Depends(get_gerenciador),

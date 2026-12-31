@@ -12,6 +12,7 @@
       <div>
         <h1>Task Manager</h1>
         <p class="subtitulo">Gerenciador de Tarefas.</p>
+        <button type="button" class="botao discreto botao-sair oculto" id="botao-sair">Sair</button>
       </div>
       <div class="contadores" role="group" aria-label="Filtrar por status">
         <button type="button" class="contador ativo" data-filtro="Todas">
@@ -34,7 +35,24 @@
     </div>
   </header>
 
-  <main class="layout">
+  <!-- Tela de entrada: aparece quando a API pede o token de acesso
+       (uso pela rede local). Sem token configurado, ela nunca aparece. -->
+  <section class="entrada oculto" id="entrada" aria-labelledby="entrada-titulo">
+    <div class="painel entrada-painel">
+      <h2 id="entrada-titulo">Acesso</h2>
+      <p>Esta ferramenta está protegida por um token de acesso. Digite o
+         token configurado no computador onde ela está rodando.</p>
+      <form id="formulario-entrada">
+        <label for="token">Token de acesso</label>
+        <input id="token" name="token" type="password" required
+               autocomplete="current-password" placeholder="Token">
+        <p class="mensagem erro oculto" id="entrada-erro" role="alert"></p>
+        <button type="submit" class="botao primario">Entrar</button>
+      </form>
+    </div>
+  </section>
+
+  <main class="layout" id="conteudo">
     <!-- No celular este botão abre/fecha o formulário, para a tela
          principal ser a lista de tarefas. No computador ele some e o
          formulário fica fixo à esquerda. -->
