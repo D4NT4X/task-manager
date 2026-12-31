@@ -144,16 +144,14 @@ Depois rode o servidor escutando na rede local, pelo atalho
 uvicorn taskmanager.api.main:app --host 0.0.0.0 --port 8000
 ```
 
-Descubra o IP do computador na rede: no Windows, rode `ipconfig` no prompt
-de comando e procure o "Endereço IPv4" do adaptador Wi-Fi (algo como
-`192.168.0.10`). Na primeira vez, o firewall do Windows pode perguntar se
-permite o acesso do Python à rede; permita apenas em redes privadas.
+Os atalhos detectam o IP do computador na rede local e já mostram o link
+pronto para o celular, no formato `http://IP-DO-COMPUTADOR:8000`. Se você
+subir pelo comando manual, descubra o IP: no Windows, rode `ipconfig` no
+prompt de comando e procure o "Endereço IPv4" do adaptador Wi-Fi. Na
+primeira vez, o firewall do Windows pode perguntar se permite o acesso do
+Python à rede; permita apenas em redes privadas.
 
-No celular, conectado no mesmo Wi-Fi, abra:
-
-```text
-http://IP-DO-COMPUTADOR:8000
-```
+No celular, conectado no mesmo Wi-Fi, abra o link mostrado pelo atalho.
 
 Digite o token na tela de entrada uma vez; nas próximas, o navegador
 lembra. O botão "Sair" apaga o token guardado naquele aparelho.

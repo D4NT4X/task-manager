@@ -9,11 +9,19 @@ if exist ".venv\Scripts\activate.bat" (
     call ".venv\Scripts\activate.bat"
 )
 
+rem Descobre o IP deste computador na rede local para montar o link
+rem do celular ja pronto, sem exemplo ficticio.
+set "IP_LOCAL="
+for /f %%i in ('python -c "import socket; s=socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.connect(('8.8.8.8', 80)); print(s.getsockname()[0])" 2^>nul') do set "IP_LOCAL=%%i"
+
 echo Iniciando o Task Manager...
 echo   Neste computador: http://127.0.0.1:8000
-echo   No celular (mesmo Wi-Fi), use o Endereco IPv4 abaixo:
-ipconfig | findstr /C:"IPv4"
-echo   Exemplo: http://192.168.0.10:8000
+if defined IP_LOCAL (
+    echo   No celular ^(mesmo Wi-Fi^): http://%IP_LOCAL%:8000
+) else (
+    echo   No celular ^(mesmo Wi-Fi^), use o Endereco IPv4 abaixo:
+    ipconfig | findstr /C:"IPv4"
+)
 echo.
 echo Para parar o servidor, feche esta janela ou pressione Ctrl+C.
 echo.
