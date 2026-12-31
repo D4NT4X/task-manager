@@ -10,11 +10,21 @@ com JOIN e WHERE, UPDATE, DELETE, ORDER BY com CASE e consultas
 parametrizadas (o "?" no lugar do valor, que evita injeção de SQL).
 """
 
+import logging
+import os
+import re
 import sqlite3
 import threading
+import uuid
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
+
+# Quantos backups diários ficam guardados em dados/backups/.
+BACKUPS_MANTIDOS = 7
+_PADRAO_BACKUP = re.compile(r"^taskmanager-(\d{4}-\d{2}-\d{2})\.db$")
 
 from taskmanager.tarefa import Tarefa
 
@@ -41,7 +51,8 @@ CREATE TABLE IF NOT EXISTS tarefas (
     categoria_id INTEGER NOT NULL REFERENCES categorias(id),
     prazo        TEXT,
     criada_em    TEXT NOT NULL,
-    concluida_em TEXT
+    concluida_em TEXT,
+    arquivada    INTEGER NOT NULL DEFAULT 0 CHECK (arquivada IN (0, 1))
 );
 
 CREATE INDEX IF NOT EXISTS idx_tarefas_status ON tarefas(status);
@@ -52,7 +63,8 @@ CREATE INDEX IF NOT EXISTS idx_tarefas_categoria ON tarefas(categoria_id);
 # JOIN: junta a tarefa com o nome da categoria dela numa consulta só.
 _SELECT_TAREFA = """
 SELECT t.id, t.titulo, t.descricao, t.responsavel, t.status,
-       t.prioridade, c.nome AS categoria, t.prazo, t.criada_em, t.concluida_em
+       t.prioridade, c.nome AS categoria, t.prazo, t.criada_em,
+       t.concluida_em, t.arquivada
 FROM tarefas t
 JOIN categorias c ON c.id = t.categoria_id
 """
@@ -92,6 +104,7 @@ def _linha_para_tarefa(linha):
         categoria=linha["categoria"],
         criada_em=_para_data_hora(linha["criada_em"]),
         concluida_em=_para_data_hora(linha["concluida_em"]),
+        arquivada=bool(linha["arquivada"]),
     )
 
 
@@ -102,6 +115,7 @@ class RepositorioTarefas:
         self.caminho = str(caminho)
         self._memoria = self.caminho == ":memory:"
         self._trava = threading.RLock()
+        self._trava_backup = threading.Lock()
         self._conexao_memoria = None
         if not self._memoria:
             Path(self.caminho).parent.mkdir(parents=True, exist_ok=True)
@@ -153,12 +167,94 @@ class RepositorioTarefas:
     def _criar_schema(self):
         with self._conexao() as conexao:
             conexao.executescript(_SCHEMA)
+            # Migração de schema: banco criado por versão anterior não tem
+            # a coluna arquivada. PRAGMA table_info lista as colunas atuais;
+            # se faltar, ALTER TABLE adiciona sem perder nenhuma tarefa.
+            colunas = {
+                linha["name"]
+                for linha in conexao.execute("PRAGMA table_info(tarefas)")
+            }
+            if "arquivada" not in colunas:
+                conexao.execute(
+                    "ALTER TABLE tarefas ADD COLUMN arquivada "
+                    "INTEGER NOT NULL DEFAULT 0 CHECK (arquivada IN (0, 1))"
+                )
+            conexao.execute(
+                "CREATE INDEX IF NOT EXISTS idx_tarefas_arquivada "
+                "ON tarefas(arquivada)"
+            )
             # INSERT OR IGNORE: semeia as categorias padrão sem duplicar
             # quando o banco já existe.
             conexao.executemany(
                 "INSERT OR IGNORE INTO categorias (nome) VALUES (?)",
                 [(nome,) for nome in CATEGORIAS_PADRAO],
             )
+
+    # -- backup automático -----------------------------------------------
+    #
+    # Um arquivo por dia em <pasta do banco>/backups/, atualizado a cada
+    # alteração de dados e substituindo a cópia do mesmo dia: perda
+    # máxima praticamente zero. Os dias anteriores ficam intactos (é o
+    # que protege de uma exclusão acidental já refletida no backup de
+    # hoje) e só os últimos BACKUPS_MANTIDOS dias são mantidos.
+
+    @property
+    def pasta_backups(self):
+        return Path(self.caminho).parent / "backups"
+
+    def fazer_backup(self, hoje=None):
+        """Atualiza o backup do dia. Retorna o caminho, ou None.
+
+        Banco em memória (testes) não gera backup. Falha de backup nunca
+        derruba a operação principal: ela já foi gravada no banco; aqui
+        só registramos o aviso.
+        """
+        if self._memoria:
+            return None
+        try:
+            return self._gravar_backup(hoje or date.today())
+        except Exception as erro:  # backup é rede de segurança, não trava o uso
+            logger.warning("Não foi possível atualizar o backup do banco: %s", erro)
+            return None
+
+    def _gravar_backup(self, hoje):
+        with self._trava_backup:
+            pasta = self.pasta_backups
+            pasta.mkdir(parents=True, exist_ok=True)
+            destino = pasta / f"taskmanager-{hoje.isoformat()}.db"
+            # Escreve num temporário e só então substitui (os.replace é
+            # atômico): nunca fica um backup pela metade no lugar do bom.
+            temporario = pasta / f".{destino.name}.tmp-{os.getpid()}-{uuid.uuid4().hex}"
+            try:
+                origem = sqlite3.connect(self.caminho, timeout=5.0)
+                try:
+                    copia = sqlite3.connect(temporario)
+                    try:
+                        # backup() do sqlite3 copia com o banco em uso, sem
+                        # precisar parar servidor nem CLI.
+                        origem.backup(copia)
+                    finally:
+                        copia.close()
+                finally:
+                    origem.close()
+                os.replace(temporario, destino)
+            finally:
+                temporario.unlink(missing_ok=True)
+            self._limpar_backups_antigos(pasta)
+            return destino
+
+    def _limpar_backups_antigos(self, pasta):
+        backups = []
+        for arquivo in pasta.iterdir():
+            casamento = _PADRAO_BACKUP.match(arquivo.name)
+            if casamento:
+                try:
+                    backups.append((date.fromisoformat(casamento.group(1)), arquivo))
+                except ValueError:
+                    continue
+        backups.sort(key=lambda item: item[0], reverse=True)
+        for _, arquivo in backups[BACKUPS_MANTIDOS:]:
+            arquivo.unlink(missing_ok=True)
 
     # -- categorias ------------------------------------------------------
 
@@ -181,6 +277,7 @@ class RepositorioTarefas:
             if existente is not None:
                 raise ValueError(f"\nCATEGORIA JÁ EXISTE: {existente['nome']}.")
             conexao.execute("INSERT INTO categorias (nome) VALUES (?)", (nome,))
+        self.fazer_backup()
         return nome
 
     def _categoria_id(self, conexao, nome):
@@ -202,10 +299,12 @@ class RepositorioTarefas:
             return conexao.execute("SELECT COUNT(*) FROM tarefas").fetchone()[0]
 
     def listar(self, status=None, categoria=None, prioridade=None,
-               vencidas=False, agora=None):
+               vencidas=False, agora=None, arquivadas=False):
         agora = agora or datetime.now()
-        condicoes = []
-        parametros = {"agora": _para_texto(agora)}
+        # Por padrão só as ativas; arquivadas=True lista só as arquivadas.
+        condicoes = ["t.arquivada = :arquivadas"]
+        parametros = {"agora": _para_texto(agora),
+                      "arquivadas": 1 if arquivadas else 0}
         if status is not None:
             condicoes.append("t.status = :status")
             parametros["status"] = status
@@ -250,6 +349,7 @@ class RepositorioTarefas:
             "prazo": _para_texto(tarefa.prazo),
             "criada_em": _para_texto(tarefa.criada_em),
             "concluida_em": _para_texto(tarefa.concluida_em),
+            "arquivada": 1 if tarefa.arquivada else 0,
         }
 
     def inserir(self, tarefa, preservar_id=False):
@@ -273,6 +373,7 @@ class RepositorioTarefas:
                 ) from erro
             if not preservar_id:
                 tarefa.id = cursor.lastrowid  # ID gerado pelo banco
+        self.fazer_backup()
         return tarefa
 
     def importar(self, tarefas):
@@ -292,6 +393,7 @@ class RepositorioTarefas:
                     raise ValueError(
                         f"TAREFA COM ID {tarefa.id} JÁ CADASTRADO."
                     ) from erro
+        self.fazer_backup()
         return len(tarefas)
 
     def atualizar(self, tarefa):
@@ -306,6 +408,7 @@ class RepositorioTarefas:
             )
             if cursor.rowcount == 0:
                 raise ValueError(f"\nTAREFA COM ID {tarefa.id} NÃO ENCONTRADA.")
+        self.fazer_backup()
         return tarefa
 
     def remover(self, id_tarefa):
@@ -314,11 +417,27 @@ class RepositorioTarefas:
             return None
         with self._conexao() as conexao:
             conexao.execute("DELETE FROM tarefas WHERE id = ?", (id_tarefa,))
+        self.fazer_backup()
         return tarefa
 
     def limpar_tarefas(self):
         with self._conexao() as conexao:
             conexao.execute("DELETE FROM tarefas")
+        self.fazer_backup()
+
+    def arquivar_concluidas_ate(self, limite):
+        """Arquiva concluídas com concluida_em até `limite`. Retorna quantas."""
+        with self._conexao() as conexao:
+            cursor = conexao.execute(
+                "UPDATE tarefas SET arquivada = 1 "
+                "WHERE status = 'Concluído' AND arquivada = 0 "
+                "AND concluida_em IS NOT NULL AND concluida_em <= ?",
+                (_para_texto(limite),),
+            )
+            quantidade = cursor.rowcount
+        if quantidade:
+            self.fazer_backup()
+        return quantidade
 
     def listar_com_prazo_ate(self, limite):
         """Tarefas não concluídas com prazo até `limite` (vencidas + vencendo).
@@ -328,7 +447,7 @@ class RepositorioTarefas:
         sql = (
             _SELECT_TAREFA
             + "WHERE t.prazo IS NOT NULL AND t.prazo <= :limite "
-              "AND t.status <> 'Concluído'\n"
+              "AND t.status <> 'Concluído' AND t.arquivada = 0\n"
             + _ORDEM_PADRAO
         )
         parametros = {"limite": _para_texto(limite), "agora": _para_texto(datetime.now())}

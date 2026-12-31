@@ -12,7 +12,7 @@ import json
 from taskmanager.tarefa import Tarefa
 
 _CHAVES_OBRIGATORIAS = {'id', 'titulo', 'descricao', 'responsavel', 'status'}
-_CHAVES_OPCIONAIS = {'prazo', 'prioridade', 'categoria', 'criada_em', 'concluida_em'}
+_CHAVES_OPCIONAIS = {'prazo', 'prioridade', 'categoria', 'criada_em', 'concluida_em', 'arquivada'}
 
 
 def _data_para_texto(momento):
@@ -40,6 +40,7 @@ def tarefa_para_dict(obj: Tarefa):
         "prazo": _data_para_texto(obj.prazo),
         "criada_em": _data_para_texto(obj.criada_em),
         "concluida_em": _data_para_texto(obj.concluida_em),
+        "arquivada": obj.arquivada,
     }
 
 
@@ -68,6 +69,7 @@ def dict_para_tarefa(dados: dict):
         categoria=dados.get('categoria') or "Pessoal",
         criada_em=_texto_para_data(dados.get('criada_em')),
         concluida_em=_texto_para_data(dados.get('concluida_em')),
+        arquivada=bool(dados.get('arquivada', False)),
     )
 
 

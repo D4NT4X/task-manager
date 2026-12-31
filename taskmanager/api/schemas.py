@@ -38,6 +38,7 @@ class TarefaRespostaSchema(BaseModel):
     prazo: datetime | None = None
     criada_em: datetime | None = None
     concluida_em: datetime | None = None
+    arquivada: bool = False
 
 
 class CategoriaSchema(BaseModel):

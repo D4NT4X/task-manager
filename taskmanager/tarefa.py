@@ -56,6 +56,7 @@ class Tarefa:
         categoria: str = CATEGORIA_PADRAO,
         criada_em: datetime | None = None,
         concluida_em: datetime | None = None,
+        arquivada: bool = False,
     ):
         if not isinstance(idd, int) or isinstance(idd, bool):
             raise TypeError('O ID PRECISA SER UM NÚMERO INTEIRO !')
@@ -77,6 +78,10 @@ class Tarefa:
             )
         self.prioridade = prioridade
         self.categoria = _normalizar_texto_obrigatorio(categoria, "categoria")
+
+        if not isinstance(arquivada, bool):
+            raise TypeError("O campo arquivada precisa ser verdadeiro ou falso.")
+        self.arquivada = arquivada
 
         self.__status = "Pendente"
         self.status = status  # valida contra OPCOES_STATUS
@@ -101,6 +106,7 @@ class Tarefa:
     PRAZO       = {formatar_data_hora(self.prazo)}
     CRIADA EM   = {formatar_data_hora(self.criada_em)}
     CONCLUÍDA EM= {formatar_data_hora(self.concluida_em)}
+    ARQUIVADA   = {"Sim" if self.arquivada else "Não"}
     """
 
     def __repr__(self):
@@ -109,7 +115,7 @@ class Tarefa:
             f"titulo={self.titulo!r}, descricao={self.descricao!r}, "
             f"responsavel={self.responsavel!r}, status={self.status!r}, "
             f"prioridade={self.prioridade!r}, categoria={self.categoria!r}, "
-            f"prazo={self.prazo!r})"
+            f"prazo={self.prazo!r}, arquivada={self.arquivada!r})"
         )
 
     def __eq__(self, valor: object):

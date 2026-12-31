@@ -15,6 +15,9 @@ from taskmanager.tarefa import OPCOES_PRIORIDADE, OPCOES_STATUS, Tarefa
 # Sentinela para distinguir "não mexer no prazo" de "limpar o prazo" (None).
 _MANTER = object()
 
+# Concluída há mais tempo que isso sai da lista principal sozinha.
+DIAS_PARA_ARQUIVAR = 7
+
 
 class GerenciadorTarefas:
 
@@ -23,6 +26,9 @@ class GerenciadorTarefas:
         # gerenciador assim (testes, por exemplo) nunca toca nos dados reais.
         # A aplicação de verdade usa criar_gerenciador_padrao().
         self.repositorio = repositorio or RepositorioTarefas(":memory:")
+        # Na inicialização já arquiva as concluídas antigas, sem precisar
+        # de processo em segundo plano.
+        self.arquivar_concluidas_antigas()
 
     # -- cadastro --------------------------------------------------------
 
@@ -52,7 +58,10 @@ class GerenciadorTarefas:
     # -- consulta --------------------------------------------------------
 
     def listar_tarefas(self, status=None, categoria=None, prioridade=None,
-                       vencidas=False) -> list[Tarefa]:
+                       vencidas=False, arquivadas=False) -> list[Tarefa]:
+        # Verificação na listagem: concluída antiga some da lista principal
+        # mesmo com o servidor aberto há dias.
+        self.arquivar_concluidas_antigas()
         if status is not None and status not in OPCOES_STATUS:
             raise ValueError(
                 f"\nSTATUS INVÁLIDO: {status!r}. "
@@ -66,6 +75,7 @@ class GerenciadorTarefas:
         return self.repositorio.listar(
             status=status, categoria=categoria,
             prioridade=prioridade, vencidas=vencidas,
+            arquivadas=arquivadas,
         )
 
     def buscar_tarefa_por_id(self, id_tarefa: int) -> Tarefa | None:
@@ -84,6 +94,36 @@ class GerenciadorTarefas:
         Consulta preparada para o futuro bot de lembretes.
         """
         return self.repositorio.listar_com_prazo_ate(datetime.now() + dentro_de)
+
+    # -- arquivar --------------------------------------------------------
+
+    def arquivar_concluidas_antigas(self, agora=None) -> int:
+        """Arquiva concluídas há DIAS_PARA_ARQUIVAR dias ou mais."""
+        limite = (agora or datetime.now()) - timedelta(days=DIAS_PARA_ARQUIVAR)
+        return self.repositorio.arquivar_concluidas_ate(limite)
+
+    def arquivar_tarefa(self, id_tarefa: int) -> Tarefa:
+        tarefa = self.buscar_tarefa_por_id(id_tarefa)
+        if tarefa is None:
+            raise ValueError(f"\nTAREFA COM ID {id_tarefa} NÃO ENCONTRADA.")
+        if tarefa.status != "Concluído":
+            raise ValueError(
+                "\nSÓ TAREFA CONCLUÍDA PODE SER ARQUIVADA. "
+                f"A tarefa {id_tarefa} está \"{tarefa.status}\"."
+            )
+        if tarefa.arquivada:
+            return tarefa
+        tarefa.arquivada = True
+        return self.repositorio.atualizar(tarefa)
+
+    def desarquivar_tarefa(self, id_tarefa: int) -> Tarefa:
+        tarefa = self.buscar_tarefa_por_id(id_tarefa)
+        if tarefa is None:
+            raise ValueError(f"\nTAREFA COM ID {id_tarefa} NÃO ENCONTRADA.")
+        if not tarefa.arquivada:
+            return tarefa
+        tarefa.arquivada = False
+        return self.repositorio.atualizar(tarefa)
 
     # -- atualização -----------------------------------------------------
 
@@ -145,6 +185,9 @@ class GerenciadorTarefas:
             ),
             criada_em=atual.criada_em,
             concluida_em=concluida_em,
+            # Reabrir (sair de Concluído) desarquiva; continuar concluída
+            # mantém o estado de arquivada.
+            arquivada=atual.arquivada if novo_status == "Concluído" else False,
         )
         return self.repositorio.atualizar(atualizada)
 

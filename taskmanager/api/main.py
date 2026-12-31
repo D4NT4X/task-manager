@@ -64,11 +64,12 @@ def listar_tarefas(
     categoria: str | None = None,
     prioridade: PrioridadeTarefa | None = None,
     vencidas: bool = False,
+    arquivadas: bool = False,
     gerenciador: GerenciadorTarefas = Depends(get_gerenciador),
 ):
     tarefas = gerenciador.listar_tarefas(
         status=status, categoria=categoria,
-        prioridade=prioridade, vencidas=vencidas,
+        prioridade=prioridade, vencidas=vencidas, arquivadas=arquivadas,
     )
     return [tarefa_para_dict(tarefa) for tarefa in tarefas]
 
@@ -136,6 +137,35 @@ def atualizar_tarefa(
     except (ValueError, TypeError) as erro:
         raise HTTPException(status_code=422, detail=str(erro)) from erro
 
+    return tarefa_para_dict(tarefa)
+
+
+@app.post("/tarefas/{id_tarefa}/arquivar",
+          response_model=TarefaRespostaSchema,
+          dependencies=[Depends(verificar_token)])
+def arquivar_tarefa(
+    id_tarefa: int = Path(ge=0),
+    gerenciador: GerenciadorTarefas = Depends(get_gerenciador),
+):
+    if gerenciador.buscar_tarefa_por_id(id_tarefa) is None:
+        raise HTTPException(status_code=404, detail="Tarefa não encontrada.")
+    try:
+        tarefa = gerenciador.arquivar_tarefa(id_tarefa)
+    except (ValueError, TypeError) as erro:
+        raise HTTPException(status_code=422, detail=str(erro)) from erro
+    return tarefa_para_dict(tarefa)
+
+
+@app.post("/tarefas/{id_tarefa}/desarquivar",
+          response_model=TarefaRespostaSchema,
+          dependencies=[Depends(verificar_token)])
+def desarquivar_tarefa(
+    id_tarefa: int = Path(ge=0),
+    gerenciador: GerenciadorTarefas = Depends(get_gerenciador),
+):
+    if gerenciador.buscar_tarefa_por_id(id_tarefa) is None:
+        raise HTTPException(status_code=404, detail="Tarefa não encontrada.")
+    tarefa = gerenciador.desarquivar_tarefa(id_tarefa)
     return tarefa_para_dict(tarefa)
 
 

@@ -1,6 +1,7 @@
-from taskmanager.cli import menu
+import sys
+
+from taskmanager.cli import main
 
 
 if __name__ == '__main__':
-    menu()
-    
+    sys.exit(main())

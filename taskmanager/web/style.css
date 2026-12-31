@@ -80,6 +80,7 @@ body {
 .contador-numero.pendente { color: var(--pendente); }
 .contador-numero.andamento { color: var(--andamento); }
 .contador-numero.concluido { color: var(--concluido); }
+.contador-numero.arquivada { color: var(--texto-suave); }
 .contador-rotulo { font-size: 0.75rem; color: var(--texto-suave); }
 
 .layout {

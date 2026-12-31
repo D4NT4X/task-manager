@@ -13,6 +13,7 @@ const CLASSE_PRIORIDADE = {
 };
 
 let tarefas = [];
+let arquivadas = [];
 let categorias = [];
 let filtro = "Todas";
 let busca = "";
@@ -119,12 +120,15 @@ function atualizarContadores() {
     tarefas.filter((t) => t.status === "Em andamento").length;
   document.getElementById("total-concluido").textContent =
     tarefas.filter((t) => t.status === "Concluído").length;
+  document.getElementById("total-arquivadas").textContent = arquivadas.length;
 }
 
 function tarefasVisiveis() {
   const termo = busca.trim().toLowerCase();
-  return tarefas.filter((tarefa) => {
-    if (filtro !== "Todas" && tarefa.status !== filtro) return false;
+  const fonte = filtro === "Arquivadas" ? arquivadas : tarefas;
+  return fonte.filter((tarefa) => {
+    if (filtro !== "Todas" && filtro !== "Arquivadas"
+        && tarefa.status !== filtro) return false;
     if (filtroCategoria && tarefa.categoria !== filtroCategoria) return false;
     if (filtroPrioridade && tarefa.prioridade !== filtroPrioridade) return false;
     if (!termo) return true;
@@ -211,6 +215,23 @@ function criarCartao(tarefa) {
   botaoExcluir.addEventListener("click", () => excluirTarefa(tarefa));
 
   acoes.append(seletor, botaoEditar, botaoExcluir);
+
+  // Arquivar só faz sentido em concluída; na aba Arquivadas, desarquivar.
+  if (tarefa.arquivada) {
+    const botaoDesarquivar = elemento("button", "botao", "Desarquivar");
+    botaoDesarquivar.type = "button";
+    botaoDesarquivar.addEventListener(
+      "click", () => alternarArquivada(tarefa, false)
+    );
+    acoes.append(botaoDesarquivar);
+  } else if (tarefa.status === "Concluído") {
+    const botaoArquivar = elemento("button", "botao", "Arquivar");
+    botaoArquivar.type = "button";
+    botaoArquivar.addEventListener(
+      "click", () => alternarArquivada(tarefa, true)
+    );
+    acoes.append(botaoArquivar);
+  }
   cartao.append(
     topo,
     elemento("p", "cartao-descricao", tarefa.descricao),
@@ -227,9 +248,13 @@ function renderizar() {
   listaEl.replaceChildren(...visiveis.map(criarCartao));
   vazioEl.classList.toggle("oculto", visiveis.length > 0);
   if (visiveis.length === 0) {
-    vazioEl.textContent = tarefas.length === 0
-      ? "Nenhuma tarefa cadastrada."
-      : "Nenhuma tarefa encontrada com esse filtro ou busca.";
+    if (filtro === "Arquivadas" && arquivadas.length === 0) {
+      vazioEl.textContent = "Nenhuma tarefa arquivada.";
+    } else {
+      vazioEl.textContent = tarefas.length === 0
+        ? "Nenhuma tarefa cadastrada."
+        : "Nenhuma tarefa encontrada com esse filtro ou busca.";
+    }
   }
 }
 
@@ -266,8 +291,27 @@ async function carregarCategorias() {
 }
 
 async function carregarTarefas() {
-  tarefas = await api("/tarefas");
+  // Ativas e arquivadas vêm separadas: arquivada não entra na lista
+  // principal nem nos contadores de status.
+  [tarefas, arquivadas] = await Promise.all([
+    api("/tarefas"),
+    api("/tarefas?arquivadas=true"),
+  ]);
   renderizar();
+}
+
+async function alternarArquivada(tarefa, arquivar) {
+  try {
+    await api(`/tarefas/${tarefa.id}/${arquivar ? "arquivar" : "desarquivar"}`, {
+      method: "POST",
+    });
+    mostrarMensagem(
+      `Tarefa #${tarefa.id} ${arquivar ? "arquivada" : "desarquivada"}.`
+    );
+    await carregarTarefas();
+  } catch (erro) {
+    mostrarMensagem(erro.message, true);
+  }
 }
 
 async function carregarTudo() {
@@ -435,6 +479,7 @@ document.getElementById("formulario-entrada")
 document.getElementById("botao-sair").addEventListener("click", () => {
   guardarToken(null);
   tarefas = [];
+  arquivadas = [];
   renderizar();
   mostrarEntrada();
 });

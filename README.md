@@ -1,5 +1,7 @@
 # Task Manager
 
+[![Testes](https://github.com/D4NT4X/task-manager/actions/workflows/testes.yml/badge.svg)](https://github.com/D4NT4X/task-manager/actions/workflows/testes.yml)
+
 Gerenciador de tarefas pessoal em Python, com interface web, interface de linha de comando (CLI) e API REST. Nasceu para o meu uso no dia a dia: cadastrar, acompanhar e concluir as minhas tarefas numa ferramenta própria, simples de rodar e de entender por dentro.
 
 Os dados ficam num banco SQLite local (`dados/taskmanager.db`), criado automaticamente na primeira execução. Esse arquivo não é versionado: suas tarefas são suas e não vão parar num commit.
@@ -17,7 +19,11 @@ Quem usava a versão anterior, com `dados/tarefas.json`, não perde nada: na pri
 - Persistência em SQLite com SQL escrito à mão (`sqlite3` da biblioteca padrão, sem ORM)
 - Validação dos dados na entrada, na CLI, na API e no próprio banco (restrições `CHECK` e chave estrangeira)
 - Interface web adaptativa: no computador o formulário fica fixo ao lado da lista; no celular a tela principal é a lista de tarefas e o formulário abre pelo botão "+ Nova tarefa"
-- Acesso pelo celular na rede local protegido por token (opcional, configurado num arquivo `.env` fora do Git)
+- Acesso pelo celular na rede local protegido por token (opcional, configurado num arquivo `.env` fora do Git), com gerador de token local na CLI
+- Backup automático do banco a cada alteração: um arquivo por dia em `dados/backups/`, mantendo os últimos 7 dias
+- Arquivar tarefas concluídas: manual, pelo botão na web ou opção na CLI, e automático após 7 dias da conclusão; arquivadas saem da lista principal e podem ser desarquivadas, nada é apagado
+- Atalhos `iniciar.bat` (Windows) e `iniciar.sh` (Linux/Mac) para subir o servidor sem digitar comando
+- Testes automáticos no GitHub (CI) a cada push e pull request
 
 ## Requisitos
 
@@ -63,7 +69,32 @@ pip install -r requirements.txt
 python -m taskmanager
 ```
 
-O menu permite cadastrar (o ID é gerado pelo banco), listar, buscar, atualizar, remover tarefas e adicionar categorias. O prazo é digitado no formato `dd/mm/aaaa hh:mm` e pode ficar vazio. Na atualização, pressionar ENTER sem digitar mantém o valor atual do campo, e `-` no prazo remove o prazo da tarefa.
+O menu permite cadastrar (o ID é gerado pelo banco), listar, buscar, atualizar, remover tarefas, adicionar categorias, arquivar tarefa concluída e ver/desarquivar as arquivadas. O prazo é digitado no formato `dd/mm/aaaa hh:mm` e pode ficar vazio. Na atualização, pressionar ENTER sem digitar mantém o valor atual do campo, e `-` no prazo remove o prazo da tarefa. Tarefa concluída há 7 dias ou mais é arquivada automaticamente ao abrir/listar; reabrir uma arquivada desarquiva.
+
+### Iniciar com dois cliques (atalhos)
+
+Com as dependências instaladas e o token gerado (veja a seção do celular
+abaixo), dá para subir o servidor sem digitar comando:
+
+- **Windows:** dois cliques em `iniciar.bat`. Ele ativa o ambiente virtual
+  se existir, sobe o servidor aberto para a rede local e mostra o
+  endereço deste computador e os IPs da rede para abrir no celular. Se
+  algo der errado, a janela fica aberta mostrando o erro.
+- **Linux/Mac:** no terminal, na pasta do projeto:
+
+  ```bash
+  ./iniciar.sh
+  ```
+
+  Se o sistema recusar por permissão, rode `chmod +x iniciar.sh` uma vez
+  e tente de novo. O script mostra o endereço local e o da rede.
+
+- **Celular:** não precisa de atalho, é só abrir o endereço no navegador,
+  como explicado na seção de acesso pelo celular.
+
+Para parar o servidor, feche a janela do atalho ou pressione `Ctrl+C`.
+Sem token configurado, não use os atalhos: eles sobem o servidor aberto
+para a rede local, e qualquer aparelho no seu Wi-Fi entraria sem senha.
 
 ### Interface web e API
 
@@ -76,13 +107,24 @@ Abra `http://127.0.0.1:8000` no navegador para usar a interface web: cadastrar, 
 ### Acesso pelo celular (rede local, com token)
 
 Sem token configurado, a ferramenta é só local e sem login, como no uso
-acima. Para entrar pelo celular, primeiro configure um token de acesso:
-copie o `.env.example` para `.env` na raiz do projeto e troque o valor por
-um token longo e aleatório. Para gerar um:
+acima. Para entrar pelo celular, primeiro gere um token de acesso com o
+comando local da própria ferramenta:
 
 ```bash
-python -c "import secrets; print(secrets.token_urlsafe(32))"
+python -m taskmanager gerar-token
 ```
+
+Ele gera um token forte, grava no arquivo `.env` na raiz do projeto
+(preservando outras linhas que já existirem) e mostra o token no
+terminal para você copiar e colar na tela de entrada do navegador. Se
+já houver um token, ele pede confirmação antes de substituir, porque os
+aparelhos que usam o token atual vão precisar entrar de novo. O gerador
+é 100% local: nenhuma rota da web/API gera ou mostra token.
+
+Alternativa manual: copie o `.env.example` para `.env` e troque o valor
+por um token longo e aleatório, por exemplo gerado com
+`python -c "import secrets; print(secrets.token_urlsafe(32))"`, deixando
+o arquivo assim:
 
 ```text
 TASKMANAGER_TOKEN=cole-o-token-gerado-aqui
@@ -95,7 +137,8 @@ requisição (cabeçalho `Authorization: Bearer <token>` ou
 pedindo o token, que fica guardado no navegador. A CLI não muda: ela
 acessa o banco direto no computador.
 
-Depois rode o servidor escutando na rede local:
+Depois rode o servidor escutando na rede local, pelo atalho
+(`iniciar.bat` no Windows, `./iniciar.sh` no Linux/Mac) ou pelo comando:
 
 ```bash
 uvicorn taskmanager.api.main:app --host 0.0.0.0 --port 8000
@@ -125,14 +168,29 @@ Avisos importantes:
 - Com token configurado, a documentação interativa (`/docs`) fica
   desligada. Sem token, ela abre em `http://127.0.0.1:8000/docs`.
 
+### Backup automático
+
+A cada alteração de dados (cadastrar, editar, excluir, mudar status,
+nova categoria, arquivar), o banco é copiado para
+`dados/backups/taskmanager-AAAA-MM-DD.db`, substituindo a cópia do mesmo
+dia. Os backups dos dias anteriores ficam intactos e só os últimos 7
+dias são mantidos; os mais antigos são apagados automaticamente. A pasta
+`dados/backups/` fica fora do Git.
+
+Se um dia precisar restaurar: pare o servidor e a CLI, copie o arquivo
+de backup escolhido por cima de `dados/taskmanager.db` e inicie de novo.
+Se a cópia de hoje já tiver uma exclusão acidental, use a de ontem.
+
 | Método | Rota | Descrição |
 |---|---|---|
 | GET | `/health` | Verifica se a API está no ar |
-| GET | `/tarefas` | Lista as tarefas (filtros: `status`, `categoria`, `prioridade`, `vencidas`) |
+| GET | `/tarefas` | Lista as tarefas ativas (filtros: `status`, `categoria`, `prioridade`, `vencidas`; `arquivadas=true` lista só as arquivadas) |
 | POST | `/tarefas` | Cadastra uma tarefa (ID gerado automaticamente) |
 | GET | `/tarefas/{id}` | Busca uma tarefa pelo ID |
 | PUT | `/tarefas/{id}` | Atualiza campos da tarefa; `prazo: null` limpa o prazo |
 | DELETE | `/tarefas/{id}` | Remove uma tarefa |
+| POST | `/tarefas/{id}/arquivar` | Arquiva uma tarefa concluída |
+| POST | `/tarefas/{id}/desarquivar` | Desarquiva uma tarefa |
 | GET | `/categorias` | Lista as categorias |
 | POST | `/categorias` | Adiciona uma categoria |
 
@@ -155,12 +213,18 @@ pytest
 ```
 
 Os testes usam bancos temporários e não tocam nos seus dados em `dados/`.
+No GitHub, a mesma suíte roda automaticamente a cada push e pull request
+(workflow `Testes`, Python 3.10 e 3.12); o resultado aparece na aba
+Actions e como ✓ ou ✗ ao lado do commit.
 
 ## Estrutura do projeto
 
 ```text
 task-manager/
-├── dados/                  # taskmanager.db local (não versionado)
+├── dados/                  # taskmanager.db e backups/ locais (não versionados)
+├── .github/workflows/      # CI: testes automáticos a cada push
+├── iniciar.bat             # atalho do servidor no Windows (dois cliques)
+├── iniciar.sh              # atalho do servidor no Linux/Mac
 ├── taskmanager/
 │   ├── api/
 │   │   ├── dependencies.py # gerenciador compartilhado da API
@@ -168,7 +232,7 @@ task-manager/
 │   │   └── schemas.py      # modelos de entrada e resposta
 │   ├── web/                # interface web (HTML, CSS e JavaScript)
 │   ├── __main__.py         # entrada: python -m taskmanager
-│   ├── cli.py              # interface de linha de comando
+│   ├── cli.py              # interface de linha de comando e gerador de token
 │   ├── config.py           # caminhos e configurações
 │   ├── gerenciador.py      # camada de serviço: regras e migração do JSON
 │   ├── persistencia.py     # conversão Tarefa/dict e leitura do JSON legado

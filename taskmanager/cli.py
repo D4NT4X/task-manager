@@ -1,5 +1,10 @@
+import os
+import secrets
+import sys
 from datetime import datetime
+from pathlib import Path
 
+from taskmanager import config
 from taskmanager.gerenciador import GerenciadorTarefas, criar_gerenciador_padrao
 from taskmanager.tarefa import OPCOES_PRIORIDADE, OPCOES_STATUS, formatar_data_hora
 
@@ -160,6 +165,104 @@ def opcao_adicionar_categoria(gerenciador: GerenciadorTarefas):
     return False
 
 
+def opcao_arquivar(gerenciador: GerenciadorTarefas):
+    try:
+        concluidas = gerenciador.listar_tarefas(status="Concluído")
+        if not concluidas:
+            print('\nNENHUMA TAREFA CONCLUÍDA PARA ARQUIVAR.')
+            return False
+        for tarefa in concluidas:
+            print(tarefa)
+        id_tarefa = int(input('\nID DA TAREFA CONCLUÍDA PARA ARQUIVAR: '))
+        gerenciador.arquivar_tarefa(id_tarefa)
+        print(f'\nTAREFA {id_tarefa} ARQUIVADA.')
+        return True
+    except (ValueError, TypeError) as erro:
+        print(f'\nERRO: {erro}')
+    return False
+
+
+def opcao_arquivadas(gerenciador: GerenciadorTarefas):
+    try:
+        arquivadas = gerenciador.listar_tarefas(arquivadas=True)
+        if not arquivadas:
+            print('\nNENHUMA TAREFA ARQUIVADA.')
+            return False
+        for tarefa in arquivadas:
+            print(tarefa)
+        texto = input(
+            '\nID PARA DESARQUIVAR (ENTER = voltar sem desarquivar): '
+        ).strip()
+        if not texto:
+            return False
+        id_tarefa = int(texto)
+        gerenciador.desarquivar_tarefa(id_tarefa)
+        print(f'\nTAREFA {id_tarefa} DESARQUIVADA.')
+        return True
+    except (ValueError, TypeError) as erro:
+        print(f'\nERRO: {erro}')
+    return False
+
+
+def gerar_token(caminho_env=None):
+    """Gera o token de acesso e grava no .env. 100% local, só na CLI.
+
+    Nenhuma rota web/API gera ou mostra token: quem gera é quem está no
+    computador, e o token aparece no terminal para copiar e colar na
+    tela de entrada do navegador. Se já houver token, pede confirmação
+    antes de substituir; responder não mantém tudo como está.
+    Retorna o token novo, ou None se cancelado.
+    """
+    caminho = Path(
+        caminho_env or os.getenv('TASKMANAGER_ENV_FILE') or config.ENV_FILE
+    )
+    existente = config.ler_arquivo_env(caminho).get('TASKMANAGER_TOKEN', '').strip()
+    if existente:
+        resposta = input(
+            'Já existe um token configurado. Substituir por um novo? '
+            'Os aparelhos que usam o token atual vão precisar entrar de '
+            'novo. [s/N]: '
+        ).strip().lower()
+        if resposta not in ('s', 'sim'):
+            print('Nada foi alterado: o token atual continua valendo.')
+            return None
+
+    token = secrets.token_urlsafe(32)
+
+    # Preserva as outras linhas do .env; troca só a do token.
+    linhas = []
+    if caminho.exists():
+        linhas = caminho.read_text(encoding='utf-8').splitlines()
+    novas_linhas = []
+    substituiu = False
+    for linha in linhas:
+        conteudo = linha.strip()
+        if conteudo.startswith('export '):
+            conteudo = conteudo[len('export '):].lstrip()
+        if conteudo.startswith('TASKMANAGER_TOKEN='):
+            if not substituiu:
+                novas_linhas.append(f'TASKMANAGER_TOKEN={token}')
+                substituiu = True
+            # Linhas repetidas do token são descartadas.
+        else:
+            novas_linhas.append(linha)
+    if not substituiu:
+        novas_linhas.append(f'TASKMANAGER_TOKEN={token}')
+
+    caminho.parent.mkdir(parents=True, exist_ok=True)
+    temporario = caminho.with_name(caminho.name + '.tmp')
+    temporario.write_text('\n'.join(novas_linhas) + '\n', encoding='utf-8')
+    temporario.replace(caminho)
+
+    print(f'Token gerado e salvo em {caminho}')
+    print(f'TOKEN: {token}')
+    print('Copie o token acima e cole na tela de entrada do navegador '
+          '(computador ou celular).')
+    print('Se o servidor já estiver rodando, reinicie ele para o token '
+          'novo valer.')
+    return token
+
+
 def menu(gerenciador: GerenciadorTarefas | None = None):
     if gerenciador is None:
         try:
@@ -180,6 +283,8 @@ def menu(gerenciador: GerenciadorTarefas | None = None):
         [ 4 ] ATUALIZAR TAREFA
         [ 5 ] REMOVER TAREFA
         [ 6 ] ADICIONAR CATEGORIA
+        [ 7 ] ARQUIVAR TAREFA CONCLUÍDA
+        [ 8 ] TAREFAS ARQUIVADAS
         [ 0 ] SAIR
 
 
@@ -203,6 +308,10 @@ def menu(gerenciador: GerenciadorTarefas | None = None):
                         print('\nTAREFA REMOVIDA COM SUCESSO.')
                 case 6:
                     opcao_adicionar_categoria(gerenciador)
+                case 7:
+                    opcao_arquivar(gerenciador)
+                case 8:
+                    opcao_arquivadas(gerenciador)
                 case _:
                     print('\nOPÇÃO INVÁLIDA!!')
 
@@ -210,3 +319,17 @@ def menu(gerenciador: GerenciadorTarefas | None = None):
             break
         except (ValueError, TypeError, PermissionError, OSError) as erro:
             print(f'\nERRO: {erro}')
+
+
+def main(argumentos=None):
+    """Entrada da CLI: sem argumentos abre o menu; "gerar-token" gera o
+    token de acesso localmente e grava no .env."""
+    argumentos = list(sys.argv[1:] if argumentos is None else argumentos)
+    if not argumentos:
+        menu()
+        return 0
+    if argumentos == ['gerar-token']:
+        gerar_token()
+        return 0
+    print('Uso: python -m taskmanager [gerar-token]')
+    return 2

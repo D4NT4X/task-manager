@@ -47,6 +47,7 @@ def test_converter_tarefa_para_dicionario():
         "prazo": None,
         "criada_em": None,
         "concluida_em": None,
+        "arquivada": False,
     })
     assert resultado == esperado
 
@@ -67,6 +68,7 @@ def test_dicionario_deve_conter_todas_as_chaves():
         "prazo",
         "criada_em",
         "concluida_em",
+        "arquivada",
     }
 
 
