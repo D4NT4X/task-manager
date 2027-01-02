@@ -72,3 +72,49 @@ def obter_token(caminho_env=None) -> str | None:
     caminho = caminho_env or os.getenv('TASKMANAGER_ENV_FILE') or ENV_FILE
     token = ler_arquivo_env(caminho).get('TASKMANAGER_TOKEN', '').strip()
     return token or None
+
+
+def obter_variavel(nome, caminho_env=None) -> str | None:
+    """Valor de uma configuração: ambiente real primeiro, depois o .env.
+
+    Variável de ambiente presente (mesmo vazia) tem prioridade e um valor
+    vazio desliga a configuração, igual ao token de acesso.
+    """
+    if nome in os.environ:
+        return os.environ[nome].strip() or None
+    caminho = caminho_env or os.getenv('TASKMANAGER_ENV_FILE') or ENV_FILE
+    valor = ler_arquivo_env(caminho).get(nome, '').strip()
+    return valor or None
+
+
+def obter_config_telegram(caminho_env=None):
+    """(token do bot, chat_id) do Telegram, ou (None, None) sem config.
+
+    As duas linhas ficam no .env, fora do Git:
+        TELEGRAM_BOT_TOKEN=<token dado pelo BotFather>
+        TELEGRAM_CHAT_ID=<id numérico da conversa>
+    chat_id inválido (não numérico) conta como não configurado.
+    """
+    token = obter_variavel('TELEGRAM_BOT_TOKEN', caminho_env)
+    chat_id_texto = obter_variavel('TELEGRAM_CHAT_ID', caminho_env)
+    try:
+        chat_id = int(chat_id_texto) if chat_id_texto is not None else None
+    except ValueError:
+        chat_id = None
+    if not token or chat_id is None:
+        return None, None
+    return token, chat_id
+
+
+def faltas_config_telegram(caminho_env=None) -> list:
+    """Nomes das configurações do Telegram que ainda faltam/invalidas."""
+    faltas = []
+    if not obter_variavel('TELEGRAM_BOT_TOKEN', caminho_env):
+        faltas.append('TELEGRAM_BOT_TOKEN')
+    chat_id_texto = obter_variavel('TELEGRAM_CHAT_ID', caminho_env)
+    try:
+        if chat_id_texto is None or int(chat_id_texto) == 0:
+            raise ValueError
+    except ValueError:
+        faltas.append('TELEGRAM_CHAT_ID')
+    return faltas

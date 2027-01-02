@@ -79,8 +79,20 @@
         <input id="responsavel" name="responsavel" type="text" required maxlength="100"
                placeholder="Quem vai fazer?" autocomplete="off">
 
-        <label for="prazo">Prazo (data e hora, opcional)</label>
+        <label for="prazo">Prazo (opcional)</label>
         <input id="prazo" name="prazo" type="datetime-local">
+        <label class="opcao-checkbox" for="prazo-so-data">
+          <input id="prazo-so-data" type="checkbox">
+          Só a data (vale até o fim do dia)
+        </label>
+
+        <label for="lembrete">Lembrete no Telegram</label>
+        <select id="lembrete" name="lembrete">
+          <option value="">Sem lembrete</option>
+          <option value="0">No prazo</option>
+          <option value="60">1 hora antes</option>
+          <option value="1440">1 dia antes</option>
+        </select>
 
         <div class="campos-lado-a-lado">
           <div>
@@ -121,6 +133,11 @@
         <h2 id="lista-titulo">Tarefas</h2>
         <input id="busca" type="search" placeholder="Buscar por título, descrição ou responsável"
                aria-label="Buscar tarefas">
+      </div>
+      <div class="visoes" role="group" aria-label="Visões por prazo">
+        <button type="button" class="botao visao ativo" data-visao="">Todas</button>
+        <button type="button" class="botao visao" data-visao="hoje">Hoje</button>
+        <button type="button" class="botao visao" data-visao="semana">Próximos 7 dias</button>
       </div>
       <div class="filtros">
         <select id="filtro-categoria" aria-label="Filtrar por categoria">

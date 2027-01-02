@@ -1,7 +1,7 @@
 import os
 import secrets
 import sys
-from datetime import datetime
+from datetime import datetime, time
 from pathlib import Path
 
 from taskmanager import config
@@ -12,18 +12,40 @@ _FORMATOS_PRAZO = ("%d/%m/%Y %H:%M", "%d/%m/%Y")
 
 
 def _ler_prazo(texto):
+    """Prazo com data e hora, ou só a data (vale até o fim do dia, 23:59)."""
     texto = texto.strip()
     if not texto:
         return None
     for formato in _FORMATOS_PRAZO:
         try:
-            return datetime.strptime(texto, formato)
+            prazo = datetime.strptime(texto, formato)
         except ValueError:
             continue
+        if formato == "%d/%m/%Y":
+            prazo = datetime.combine(prazo.date(), time(23, 59))
+        return prazo
     raise ValueError(
-        "\nPRAZO INVÁLIDO. Use o formato dd/mm/aaaa hh:mm "
-        "(ex.: 31/12/2026 09:00) ou ENTER para deixar sem prazo."
+        "\nPRAZO INVÁLIDO. Use dd/mm/aaaa hh:mm (ex.: 31/12/2026 09:00), "
+        "só dd/mm/aaaa (vale até o fim do dia) ou ENTER para sem prazo."
     )
+
+
+_MAPA_LEMBRETE = {
+    "": None, "nenhum": None, "sem": None, "-": None,
+    "0": 0, "no prazo": 0, "prazo": 0,
+    "60": 60, "1 hora": 60, "1h": 60, "uma hora": 60,
+    "1440": 1440, "1 dia": 1440, "1d": 1440, "um dia": 1440,
+}
+
+
+def _ler_lembrete(texto):
+    chave = " ".join(texto.split()).lower()
+    if chave not in _MAPA_LEMBRETE:
+        raise ValueError(
+            "\nLEMBRETE INVÁLIDO. Opções: ENTER (sem lembrete), "
+            "\"no prazo\", \"1 hora\" ou \"1 dia\" antes."
+        )
+    return _MAPA_LEMBRETE[chave]
 
 
 def _ler_prioridade(texto):
@@ -40,10 +62,20 @@ def _ler_prioridade(texto):
 
 def opcao_cadastrar(gerenciador: GerenciadorTarefas):
     try:
-        titulo = gerenciador.normalizar_texto(input("TITULO: ")).title()
-        descricao = gerenciador.normalizar_texto(input("DESCRIÇÃO: ")).capitalize()
-        responsavel = gerenciador.normalizar_texto(input("RESPONSÁVEL: ")).capitalize()
-        prazo = _ler_prazo(input("PRAZO (dd/mm/aaaa hh:mm, ENTER = sem prazo): "))
+        # O texto fica como a pessoa digitou: nada de .title()/.capitalize()
+        # transformando "Estudar SQL" em "Estudar Sql".
+        titulo = gerenciador.normalizar_texto(input("TITULO: "))
+        descricao = gerenciador.normalizar_texto(input("DESCRIÇÃO: "))
+        responsavel = gerenciador.normalizar_texto(input("RESPONSÁVEL: "))
+        prazo = _ler_prazo(input(
+            "PRAZO (dd/mm/aaaa hh:mm ou só dd/mm/aaaa, ENTER = sem prazo): "
+        ))
+        lembrete = None
+        if prazo is not None:
+            lembrete = _ler_lembrete(input(
+                "LEMBRETE (ENTER = sem, \"no prazo\", \"1 hora\" ou "
+                "\"1 dia\" antes): "
+            ))
         prioridade = _ler_prioridade(
             input(f"PRIORIDADE ({', '.join(OPCOES_PRIORIDADE)}; ENTER = Média): ")
         ) or "Média"
@@ -53,6 +85,7 @@ def opcao_cadastrar(gerenciador: GerenciadorTarefas):
         nova_tarefa = gerenciador.criar_tarefa(
             titulo, descricao, responsavel,
             prazo=prazo, prioridade=prioridade, categoria=categoria,
+            lembrete_minutos_antes=lembrete,
         )
         print(nova_tarefa)
         return True
@@ -98,6 +131,7 @@ def opcao_atualizar(gerenciador: GerenciadorTarefas):
         antes = (
             tarefa.responsavel, tarefa.titulo, tarefa.descricao, tarefa.status,
             tarefa.prazo, tarefa.prioridade, tarefa.categoria,
+            tarefa.lembrete_minutos_antes,
         )
 
         responsavel = input('RESPONSÁVEL: ') or None
@@ -106,8 +140,12 @@ def opcao_atualizar(gerenciador: GerenciadorTarefas):
         print(f'STATUS: {", ".join(OPCOES_STATUS)}')
         status = input("STATUS: ") or None
         print(f'PRAZO ATUAL: {formatar_data_hora(tarefa.prazo)} '
-              '(ENTER mantém, "-" remove o prazo)')
-        prazo_texto = input("PRAZO (dd/mm/aaaa hh:mm): ").strip()
+              '(ENTER mantém, "-" remove o prazo e o lembrete)')
+        prazo_texto = input("PRAZO (dd/mm/aaaa hh:mm ou só dd/mm/aaaa): ").strip()
+        lembrete_texto = input(
+            'LEMBRETE (ENTER mantém, "-" remove, "no prazo", '
+            '"1 hora" ou "1 dia" antes): '
+        ).strip()
         prioridade = _ler_prioridade(
             input(f"PRIORIDADE ({', '.join(OPCOES_PRIORIDADE)}): ")
         )
@@ -119,6 +157,8 @@ def opcao_atualizar(gerenciador: GerenciadorTarefas):
             extras["prazo"] = None
         elif prazo_texto:
             extras["prazo"] = _ler_prazo(prazo_texto)
+        if lembrete_texto:
+            extras["lembrete_minutos_antes"] = _ler_lembrete(lembrete_texto)
 
         if (responsavel is None and titulo is None and descricao is None
                 and status is None and prioridade is None
@@ -134,7 +174,7 @@ def opcao_atualizar(gerenciador: GerenciadorTarefas):
         depois = (
             atualizada.responsavel, atualizada.titulo, atualizada.descricao,
             atualizada.status, atualizada.prazo, atualizada.prioridade,
-            atualizada.categoria,
+            atualizada.categoria, atualizada.lembrete_minutos_antes,
         )
         return depois != antes
 
@@ -159,6 +199,31 @@ def opcao_adicionar_categoria(gerenciador: GerenciadorTarefas):
         nome = input("NOVA CATEGORIA: ")
         criada = gerenciador.adicionar_categoria(nome)
         print(f'\nCATEGORIA "{criada}" ADICIONADA.')
+        return True
+    except (ValueError, TypeError) as erro:
+        print(f'\nERRO: {erro}')
+    return False
+
+
+def opcao_renomear_categoria(gerenciador: GerenciadorTarefas):
+    try:
+        print(f"\nCATEGORIAS ATUAIS: {', '.join(gerenciador.listar_categorias())}")
+        atual = input("CATEGORIA PARA RENOMEAR: ").strip()
+        novo = input("NOVO NOME: ")
+        renomeada = gerenciador.renomear_categoria(atual, novo)
+        print(f'\nCATEGORIA RENOMEADA PARA "{renomeada}".')
+        return True
+    except (ValueError, TypeError) as erro:
+        print(f'\nERRO: {erro}')
+    return False
+
+
+def opcao_excluir_categoria(gerenciador: GerenciadorTarefas):
+    try:
+        print(f"\nCATEGORIAS ATUAIS: {', '.join(gerenciador.listar_categorias())}")
+        nome = input("CATEGORIA PARA EXCLUIR (só vazia): ").strip()
+        excluida = gerenciador.excluir_categoria(nome)
+        print(f'\nCATEGORIA "{excluida}" EXCLUÍDA.')
         return True
     except (ValueError, TypeError) as erro:
         print(f'\nERRO: {erro}')
@@ -285,6 +350,8 @@ def menu(gerenciador: GerenciadorTarefas | None = None):
         [ 6 ] ADICIONAR CATEGORIA
         [ 7 ] ARQUIVAR TAREFA CONCLUÍDA
         [ 8 ] TAREFAS ARQUIVADAS
+        [ 9 ] RENOMEAR CATEGORIA
+        [ 10 ] EXCLUIR CATEGORIA (SÓ VAZIA)
         [ 0 ] SAIR
 
 
@@ -312,6 +379,10 @@ def menu(gerenciador: GerenciadorTarefas | None = None):
                     opcao_arquivar(gerenciador)
                 case 8:
                     opcao_arquivadas(gerenciador)
+                case 9:
+                    opcao_renomear_categoria(gerenciador)
+                case 10:
+                    opcao_excluir_categoria(gerenciador)
                 case _:
                     print('\nOPÇÃO INVÁLIDA!!')
 
@@ -323,7 +394,8 @@ def menu(gerenciador: GerenciadorTarefas | None = None):
 
 def main(argumentos=None):
     """Entrada da CLI: sem argumentos abre o menu; "gerar-token" gera o
-    token de acesso localmente e grava no .env."""
+    token de acesso localmente e grava no .env; "bot" sobe o bot do
+    Telegram (lembretes e comandos)."""
     argumentos = list(sys.argv[1:] if argumentos is None else argumentos)
     if not argumentos:
         menu()
@@ -331,5 +403,8 @@ def main(argumentos=None):
     if argumentos == ['gerar-token']:
         gerar_token()
         return 0
-    print('Uso: python -m taskmanager [gerar-token]')
+    if argumentos and argumentos[0] == 'bot':
+        from taskmanager.bot import main as main_bot
+        return main_bot(argumentos[1:])
+    print('Uso: python -m taskmanager [gerar-token | bot]')
     return 2

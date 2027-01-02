@@ -1,7 +1,7 @@
 """Repositório SQLite do Task Manager, com SQL escrito à mão.
 
 Este módulo é a única parte do projeto que fala com o banco de dados.
-CLI, API, interface web e (no futuro) o bot chamam a camada de serviço
+CLI, API, interface web e o bot do Telegram chamam a camada de serviço
 (GerenciadorTarefas), que por sua vez usa este repositório.
 
 Conceitos de SQL usados aqui, de propósito básicos para dar para ler e
@@ -52,7 +52,21 @@ CREATE TABLE IF NOT EXISTS tarefas (
     prazo        TEXT,
     criada_em    TEXT NOT NULL,
     concluida_em TEXT,
-    arquivada    INTEGER NOT NULL DEFAULT 0 CHECK (arquivada IN (0, 1))
+    arquivada    INTEGER NOT NULL DEFAULT 0 CHECK (arquivada IN (0, 1)),
+    lembrete_minutos_antes INTEGER
+                 CHECK (lembrete_minutos_antes IS NULL
+                        OR lembrete_minutos_antes IN (0, 60, 1440))
+);
+
+-- Avisos de lembrete já enviados. A chave única (tarefa, horário) é o
+-- que impede o mesmo aviso de sair de novo depois de reiniciar o bot;
+-- editar prazo/lembrete muda o horário, e o novo horário volta a valer.
+CREATE TABLE IF NOT EXISTS notificacoes (
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    tarefa_id        INTEGER NOT NULL REFERENCES tarefas(id) ON DELETE CASCADE,
+    horario_lembrete TEXT NOT NULL,
+    enviado_em       TEXT NOT NULL,
+    UNIQUE (tarefa_id, horario_lembrete)
 );
 
 -- Tabela de controle interno: guarda marcas do próprio programa, como
@@ -71,7 +85,7 @@ CREATE INDEX IF NOT EXISTS idx_tarefas_categoria ON tarefas(categoria_id);
 _SELECT_TAREFA = """
 SELECT t.id, t.titulo, t.descricao, t.responsavel, t.status,
        t.prioridade, c.nome AS categoria, t.prazo, t.criada_em,
-       t.concluida_em, t.arquivada
+       t.concluida_em, t.arquivada, t.lembrete_minutos_antes
 FROM tarefas t
 JOIN categorias c ON c.id = t.categoria_id
 """
@@ -112,6 +126,7 @@ def _linha_para_tarefa(linha):
         criada_em=_para_data_hora(linha["criada_em"]),
         concluida_em=_para_data_hora(linha["concluida_em"]),
         arquivada=bool(linha["arquivada"]),
+        lembrete_minutos_antes=linha["lembrete_minutos_antes"],
     )
 
 
@@ -186,16 +201,29 @@ class RepositorioTarefas:
                     "ALTER TABLE tarefas ADD COLUMN arquivada "
                     "INTEGER NOT NULL DEFAULT 0 CHECK (arquivada IN (0, 1))"
                 )
+            if "lembrete_minutos_antes" not in colunas:
+                # Banco de versão anterior: adiciona a coluna vazia (sem
+                # lembrete) sem tocar nas tarefas que já existem.
+                conexao.execute(
+                    "ALTER TABLE tarefas ADD COLUMN lembrete_minutos_antes "
+                    "INTEGER CHECK (lembrete_minutos_antes IS NULL "
+                    "OR lembrete_minutos_antes IN (0, 60, 1440))"
+                )
             conexao.execute(
                 "CREATE INDEX IF NOT EXISTS idx_tarefas_arquivada "
                 "ON tarefas(arquivada)"
             )
-            # INSERT OR IGNORE: semeia as categorias padrão sem duplicar
-            # quando o banco já existe.
-            conexao.executemany(
-                "INSERT OR IGNORE INTO categorias (nome) VALUES (?)",
-                [(nome,) for nome in CATEGORIAS_PADRAO],
-            )
+            # Semeia as categorias padrão só num banco novo (sem nenhuma
+            # categoria). Semear sempre ressuscitaria uma categoria padrão
+            # que a pessoa renomeou ou excluiu de propósito.
+            total_categorias = conexao.execute(
+                "SELECT COUNT(*) FROM categorias"
+            ).fetchone()[0]
+            if total_categorias == 0:
+                conexao.executemany(
+                    "INSERT OR IGNORE INTO categorias (nome) VALUES (?)",
+                    [(nome,) for nome in CATEGORIAS_PADRAO],
+                )
 
     # -- backup automático -----------------------------------------------
     #
@@ -287,6 +315,44 @@ class RepositorioTarefas:
         self.fazer_backup()
         return nome
 
+    def renomear_categoria(self, nome_atual, nome_novo):
+        nome_novo = " ".join(str(nome_novo).split())
+        if not nome_novo:
+            raise ValueError("\nO nome da categoria não pode ficar em branco!")
+        with self._conexao() as conexao:
+            categoria_id, nome_existente = self._categoria_id(conexao, nome_atual)
+            conflito = conexao.execute(
+                "SELECT nome FROM categorias WHERE nome = ? COLLATE NOCASE "
+                "AND id <> ?",
+                (nome_novo, categoria_id),
+            ).fetchone()
+            if conflito is not None:
+                raise ValueError(f"\nCATEGORIA JÁ EXISTE: {conflito['nome']}.")
+            conexao.execute(
+                "UPDATE categorias SET nome = ? WHERE id = ?",
+                (nome_novo, categoria_id),
+            )
+        self.fazer_backup()
+        return nome_novo
+
+    def excluir_categoria(self, nome):
+        """Exclui só categoria vazia: tarefa nenhuma é apagada junto."""
+        with self._conexao() as conexao:
+            categoria_id, nome_existente = self._categoria_id(conexao, nome)
+            total = conexao.execute(
+                "SELECT COUNT(*) FROM tarefas WHERE categoria_id = ?",
+                (categoria_id,),
+            ).fetchone()[0]
+            if total:
+                raise ValueError(
+                    f"\nCATEGORIA \"{nome_existente}\" TEM {total} "
+                    "TAREFA(S) E NÃO PODE SER EXCLUÍDA. Mova ou exclua "
+                    "as tarefas dela antes."
+                )
+            conexao.execute("DELETE FROM categorias WHERE id = ?", (categoria_id,))
+        self.fazer_backup()
+        return nome_existente
+
     def _categoria_id(self, conexao, nome):
         linha = conexao.execute(
             "SELECT id, nome FROM categorias WHERE nome = ? COLLATE NOCASE",
@@ -322,7 +388,7 @@ class RepositorioTarefas:
             return conexao.execute("SELECT COUNT(*) FROM tarefas").fetchone()[0]
 
     def listar(self, status=None, categoria=None, prioridade=None,
-               vencidas=False, agora=None, arquivadas=False):
+               vencidas=False, agora=None, arquivadas=False, prazo_ate=None):
         agora = agora or datetime.now()
         # Por padrão só as ativas; arquivadas=True lista só as arquivadas.
         condicoes = ["t.arquivada = :arquivadas"]
@@ -342,6 +408,14 @@ class RepositorioTarefas:
                 "t.prazo IS NOT NULL AND t.prazo < :agora "
                 "AND t.status <> 'Concluído'"
             )
+        if prazo_ate is not None:
+            # Visões Hoje/Semana: não concluídas com prazo até o limite
+            # (vencidas entram, porque o prazo delas já passou do limite).
+            condicoes.append(
+                "t.prazo IS NOT NULL AND t.prazo <= :prazo_ate "
+                "AND t.status <> 'Concluído'"
+            )
+            parametros["prazo_ate"] = _para_texto(prazo_ate)
         sql = _SELECT_TAREFA
         if condicoes:
             sql += "WHERE " + " AND ".join(condicoes) + "\n"
@@ -373,6 +447,7 @@ class RepositorioTarefas:
             "criada_em": _para_texto(tarefa.criada_em),
             "concluida_em": _para_texto(tarefa.concluida_em),
             "arquivada": 1 if tarefa.arquivada else 0,
+            "lembrete_minutos_antes": tarefa.lembrete_minutos_antes,
         }
 
     def inserir(self, tarefa, preservar_id=False):
@@ -465,7 +540,7 @@ class RepositorioTarefas:
     def listar_com_prazo_ate(self, limite):
         """Tarefas não concluídas com prazo até `limite` (vencidas + vencendo).
 
-        É a consulta que o futuro bot de lembretes vai usar.
+        Consulta das visões de prazo próximo.
         """
         sql = (
             _SELECT_TAREFA
@@ -477,3 +552,59 @@ class RepositorioTarefas:
         with self._conexao() as conexao:
             linhas = conexao.execute(sql, parametros).fetchall()
         return [_linha_para_tarefa(linha) for linha in linhas]
+
+
+    # -- notificações de lembrete -----------------------------------------
+    # O bot pergunta quais lembretes já venceram e ainda não foram
+    # avisados; cada aviso enviado fica registrado em notificacoes.
+
+    def lembretes_pendentes(self, agora=None):
+        """Tarefas com lembrete vencido e ainda sem aviso registrado.
+
+        O horário do lembrete é prazo menos a antecedência, calculado no
+        SQL com datetime(). Tarefa concluída ou arquivada não avisa.
+        """
+        agora = agora or datetime.now()
+        sql = (
+            _SELECT_TAREFA
+            + "WHERE t.prazo IS NOT NULL "
+              "AND t.lembrete_minutos_antes IS NOT NULL "
+              "AND t.status <> 'Concluído' AND t.arquivada = 0 "
+              "AND strftime('%Y-%m-%dT%H:%M:%S', t.prazo, "
+              "'-' || t.lembrete_minutos_antes || ' minutes') <= :agora "
+              "AND NOT EXISTS ("
+              "  SELECT 1 FROM notificacoes n "
+              "  WHERE n.tarefa_id = t.id "
+              "  AND n.horario_lembrete = strftime("
+              "      '%Y-%m-%dT%H:%M:%S', t.prazo, "
+              "      '-' || t.lembrete_minutos_antes || ' minutes')"
+              ")\n"
+            + _ORDEM_PADRAO
+        )
+        parametros = {"agora": _para_texto(agora)}
+        with self._conexao() as conexao:
+            linhas = conexao.execute(sql, parametros).fetchall()
+        return [_linha_para_tarefa(linha) for linha in linhas]
+
+    def registrar_notificacao(self, tarefa_id, horario_lembrete, enviado_em=None):
+        """Registra o aviso. False se esse horário já tinha sido avisado."""
+        with self._conexao() as conexao:
+            cursor = conexao.execute(
+                "INSERT OR IGNORE INTO notificacoes "
+                "(tarefa_id, horario_lembrete, enviado_em) VALUES (?, ?, ?)",
+                (tarefa_id, _para_texto(horario_lembrete),
+                 _para_texto(enviado_em or datetime.now())),
+            )
+            registrou = cursor.rowcount > 0
+        if registrou:
+            self.fazer_backup()
+        return registrou
+
+    def remover_notificacao(self, tarefa_id, horario_lembrete):
+        """Desfaz o registro (envio que falhou volta a ficar pendente)."""
+        with self._conexao() as conexao:
+            conexao.execute(
+                "DELETE FROM notificacoes "
+                "WHERE tarefa_id = ? AND horario_lembrete = ?",
+                (tarefa_id, _para_texto(horario_lembrete)),
+            )
