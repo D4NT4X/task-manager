@@ -8,6 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from taskmanager.api.dependencies import get_gerenciador, verificar_token
 from taskmanager.config import obter_token
 from taskmanager.api.schemas import (
+    AdiarSchema,
     CategoriaRespostaSchema,
     CategoriaSchema,
     PrioridadeTarefa,
@@ -36,7 +37,7 @@ _TOKEN_CONFIGURADO = obter_token() is not None
 
 app = FastAPI(
     title='Task Manager API',
-    version='1.1.0',
+    version='1.2.0',
     lifespan=lifespan,
     docs_url=None if _TOKEN_CONFIGURADO else '/docs',
     redoc_url=None if _TOKEN_CONFIGURADO else '/redoc',
@@ -65,12 +66,17 @@ def listar_tarefas(
     prioridade: PrioridadeTarefa | None = None,
     vencidas: bool = False,
     arquivadas: bool = False,
+    visao: str | None = None,
     gerenciador: GerenciadorTarefas = Depends(get_gerenciador),
 ):
-    tarefas = gerenciador.listar_tarefas(
-        status=status, categoria=categoria,
-        prioridade=prioridade, vencidas=vencidas, arquivadas=arquivadas,
-    )
+    try:
+        tarefas = gerenciador.listar_tarefas(
+            status=status, categoria=categoria,
+            prioridade=prioridade, vencidas=vencidas, arquivadas=arquivadas,
+            visao=visao,
+        )
+    except (ValueError, TypeError) as erro:
+        raise HTTPException(status_code=422, detail=str(erro)) from erro
     return [tarefa_para_dict(tarefa) for tarefa in tarefas]
 
 
@@ -88,6 +94,7 @@ def cadastrar_tarefas(
             prazo=dados.prazo,
             prioridade=dados.prioridade,
             categoria=dados.categoria,
+            lembrete_minutos_antes=dados.lembrete_minutos_antes,
         )
     except (ValueError, TypeError) as erro:
         raise HTTPException(status_code=422, detail=str(erro)) from erro
@@ -122,6 +129,8 @@ def atualizar_tarefa(
     extras = {}
     if "prazo" in dados.model_fields_set:
         extras["prazo"] = dados.prazo
+    if "lembrete_minutos_antes" in dados.model_fields_set:
+        extras["lembrete_minutos_antes"] = dados.lembrete_minutos_antes
 
     try:
         tarefa = gerenciador.atualizar_tarefa(
@@ -169,6 +178,23 @@ def desarquivar_tarefa(
     return tarefa_para_dict(tarefa)
 
 
+@app.post("/tarefas/{id_tarefa}/adiar",
+          response_model=TarefaRespostaSchema,
+          dependencies=[Depends(verificar_token)])
+def adiar_tarefa(
+    dados: AdiarSchema,
+    id_tarefa: int = Path(ge=0),
+    gerenciador: GerenciadorTarefas = Depends(get_gerenciador),
+):
+    if gerenciador.buscar_tarefa_por_id(id_tarefa) is None:
+        raise HTTPException(status_code=404, detail="Tarefa não encontrada.")
+    try:
+        tarefa = gerenciador.adiar_tarefa(id_tarefa, dias=dados.dias)
+    except (ValueError, TypeError) as erro:
+        raise HTTPException(status_code=422, detail=str(erro)) from erro
+    return tarefa_para_dict(tarefa)
+
+
 @app.delete("/tarefas/{id_tarefa}", dependencies=[Depends(verificar_token)])
 def remover_tarefa(
     id_tarefa: int = Path(ge=0),
@@ -203,3 +229,30 @@ def cadastrar_categoria(
     except (ValueError, TypeError) as erro:
         raise HTTPException(status_code=422, detail=str(erro)) from erro
     return {"nome": nome}
+
+
+@app.put('/categorias/{nome}', response_model=CategoriaRespostaSchema,
+         dependencies=[Depends(verificar_token)])
+def renomear_categoria(
+    nome: str,
+    dados: CategoriaSchema,
+    gerenciador: GerenciadorTarefas = Depends(get_gerenciador),
+):
+    try:
+        novo_nome = gerenciador.renomear_categoria(nome, dados.nome)
+    except (ValueError, TypeError) as erro:
+        raise HTTPException(status_code=422, detail=str(erro)) from erro
+    return {"nome": novo_nome}
+
+
+@app.delete('/categorias/{nome}', dependencies=[Depends(verificar_token)])
+def excluir_categoria(
+    nome: str,
+    gerenciador: GerenciadorTarefas = Depends(get_gerenciador),
+):
+    """Exclui só categoria vazia; com tarefas, responde 422 e não apaga nada."""
+    try:
+        excluida = gerenciador.excluir_categoria(nome)
+    except (ValueError, TypeError) as erro:
+        raise HTTPException(status_code=422, detail=str(erro)) from erro
+    return {"mensagem": "Categoria excluída com sucesso.", "nome": excluida}

@@ -19,7 +19,14 @@ let filtro = "Todas";
 let busca = "";
 let filtroCategoria = "";
 let filtroPrioridade = "";
+let visao = "";
+let idsVisao = null;
 let editandoId = null;
+const ROTULOS_LEMBRETE = {
+  0: "Lembrete no prazo",
+  60: "Lembrete 1 hora antes",
+  1440: "Lembrete 1 dia antes",
+};
 
 /* Token de acesso (uso pela rede local): fica guardado no navegador e
    vai no cabeçalho de todas as chamadas. Sem token configurado no
@@ -127,6 +134,7 @@ function tarefasVisiveis() {
   const termo = busca.trim().toLowerCase();
   const fonte = filtro === "Arquivadas" ? arquivadas : tarefas;
   return fonte.filter((tarefa) => {
+    if (visao && idsVisao && !idsVisao.has(tarefa.id)) return false;
     if (filtro !== "Todas" && filtro !== "Arquivadas"
         && tarefa.status !== filtro) return false;
     if (filtroCategoria && tarefa.categoria !== filtroCategoria) return false;
@@ -182,6 +190,13 @@ function criarCartao(tarefa) {
       `${vencida ? "Vencida" : "Prazo"} · ${formatarDataHora(tarefa.prazo)}`
     ));
   }
+  if (tarefa.lembrete_minutos_antes !== null
+      && tarefa.lembrete_minutos_antes !== undefined) {
+    meta.append(elemento(
+      "span", "selo selo-lembrete",
+      ROTULOS_LEMBRETE[tarefa.lembrete_minutos_antes]
+    ));
+  }
   if (tarefa.status === "Concluído" && tarefa.concluida_em) {
     meta.append(elemento(
       "span", "prazo", `Concluída em ${formatarDataHora(tarefa.concluida_em)}`
@@ -215,6 +230,17 @@ function criarCartao(tarefa) {
   botaoExcluir.addEventListener("click", () => excluirTarefa(tarefa));
 
   acoes.append(seletor, botaoEditar, botaoExcluir);
+
+  // Adiar empurra prazo e lembrete juntos (amanhã ou semana que vem).
+  if (tarefa.prazo && tarefa.status !== "Concluído" && !tarefa.arquivada) {
+    const botaoAmanha = elemento("button", "botao", "Adiar p/ amanhã");
+    botaoAmanha.type = "button";
+    botaoAmanha.addEventListener("click", () => adiarTarefa(tarefa, 1));
+    const botaoSemana = elemento("button", "botao", "Adiar 1 semana");
+    botaoSemana.type = "button";
+    botaoSemana.addEventListener("click", () => adiarTarefa(tarefa, 7));
+    acoes.append(botaoAmanha, botaoSemana);
+  }
 
   // Arquivar só faz sentido em concluída; na aba Arquivadas, desarquivar.
   if (tarefa.arquivada) {
@@ -280,7 +306,20 @@ function renderizarCategorias() {
   filtroCategoria = filtroCategoriaEl.value;
 
   document.getElementById("categorias-lista").replaceChildren(
-    ...categorias.map((nome) => elemento("span", "categoria-chip", nome))
+    ...categorias.map((nome) => {
+      const chip = elemento("span", "categoria-chip");
+      chip.append(document.createTextNode(nome));
+      const renomear = elemento("button", null, "renomear");
+      renomear.type = "button";
+      renomear.setAttribute("aria-label", `Renomear categoria ${nome}`);
+      renomear.addEventListener("click", () => renomearCategoria(nome));
+      const excluir = elemento("button", null, "excluir");
+      excluir.type = "button";
+      excluir.setAttribute("aria-label", `Excluir categoria ${nome}`);
+      excluir.addEventListener("click", () => excluirCategoria(nome));
+      chip.append(renomear, excluir);
+      return chip;
+    })
   );
 }
 
@@ -292,12 +331,56 @@ async function carregarCategorias() {
 
 async function carregarTarefas() {
   // Ativas e arquivadas vêm separadas: arquivada não entra na lista
-  // principal nem nos contadores de status.
-  [tarefas, arquivadas] = await Promise.all([
-    api("/tarefas"),
-    api("/tarefas?arquivadas=true"),
-  ]);
+  // principal nem nos contadores de status. A visão (Hoje/Semana) usa a
+  // mesma consulta do bot: a API devolve quem entra, a tela só filtra.
+  const pedidos = [api("/tarefas"), api("/tarefas?arquivadas=true")];
+  if (visao) pedidos.push(api(`/tarefas?visao=${visao}`));
+  const [ativas, arquivadasDados, daVisao] = await Promise.all(pedidos);
+  tarefas = ativas;
+  arquivadas = arquivadasDados;
+  idsVisao = visao ? new Set(daVisao.map((tarefa) => tarefa.id)) : null;
   renderizar();
+}
+
+async function adiarTarefa(tarefa, dias) {
+  try {
+    const atualizada = await api(`/tarefas/${tarefa.id}/adiar`, {
+      method: "POST", body: JSON.stringify({ dias }),
+    });
+    mostrarMensagem(
+      `Tarefa #${tarefa.id} adiada para ${formatarDataHora(atualizada.prazo)}.`
+    );
+    await carregarTarefas();
+  } catch (erro) {
+    mostrarMensagem(erro.message, true);
+  }
+}
+
+async function renomearCategoria(nome) {
+  const novo = prompt(`Novo nome para a categoria "${nome}":`, nome);
+  if (!novo || novo.trim() === nome) return;
+  try {
+    await api(`/categorias/${encodeURIComponent(nome)}`, {
+      method: "PUT", body: JSON.stringify({ nome: novo.trim() }),
+    });
+    mostrarMensagem(`Categoria renomeada para "${novo.trim()}".`);
+    await carregarCategorias();
+    await carregarTarefas();
+  } catch (erro) {
+    mostrarMensagem(erro.message, true);
+  }
+}
+
+async function excluirCategoria(nome) {
+  if (!confirm(`Excluir a categoria "${nome}"? Só é possível se ela estiver vazia.`)) return;
+  try {
+    await api(`/categorias/${encodeURIComponent(nome)}`, { method: "DELETE" });
+    mostrarMensagem(`Categoria "${nome}" excluída.`);
+    await carregarCategorias();
+    await carregarTarefas();
+  } catch (erro) {
+    mostrarMensagem(erro.message, true);
+  }
 }
 
 async function alternarArquivada(tarefa, arquivar) {
@@ -344,8 +427,15 @@ function iniciarEdicao(tarefa) {
   document.getElementById("titulo").value = tarefa.titulo;
   document.getElementById("descricao").value = tarefa.descricao;
   document.getElementById("responsavel").value = tarefa.responsavel;
+  const soData = Boolean(tarefa.prazo && tarefa.prazo.endsWith("T23:59:00"));
+  document.getElementById("prazo-so-data").checked = soData;
+  aplicarTipoPrazo();
   document.getElementById("prazo").value = tarefa.prazo
-    ? tarefa.prazo.slice(0, 16) : "";
+    ? (soData ? tarefa.prazo.slice(0, 10) : tarefa.prazo.slice(0, 16)) : "";
+  document.getElementById("lembrete").value =
+    tarefa.lembrete_minutos_antes === null
+      || tarefa.lembrete_minutos_antes === undefined
+      ? "" : String(tarefa.lembrete_minutos_antes);
   document.getElementById("prioridade").value = tarefa.prioridade;
   categoriaEl.value = tarefa.categoria;
   formularioTituloEl.textContent = `Editando tarefa #${tarefa.id}`;
@@ -356,9 +446,23 @@ function iniciarEdicao(tarefa) {
   document.getElementById("titulo").focus();
 }
 
+function aplicarTipoPrazo() {
+  const campo = document.getElementById("prazo");
+  const soData = document.getElementById("prazo-so-data").checked;
+  const valor = campo.value;
+  campo.type = soData ? "date" : "datetime-local";
+  // Mantém a data já escolhida ao trocar o tipo do campo.
+  campo.value = soData ? valor.slice(0, 10)
+    : (valor.length === 10 ? `${valor}T09:00` : valor);
+}
+
+document.getElementById("prazo-so-data")
+  .addEventListener("change", aplicarTipoPrazo);
+
 function cancelarEdicao() {
   editandoId = null;
   formularioEl.reset();
+  aplicarTipoPrazo();
   document.getElementById("prioridade").value = "Média";
   if (categorias.includes("Pessoal")) categoriaEl.value = "Pessoal";
   formularioTituloEl.textContent = "Nova tarefa";
@@ -389,7 +493,13 @@ formularioEl.addEventListener("submit", async (evento) => {
     prazo: prazo || null,
     prioridade: document.getElementById("prioridade").value,
     categoria: categoriaEl.value,
+    lembrete_minutos_antes: document.getElementById("lembrete").value === ""
+      ? null : Number(document.getElementById("lembrete").value),
   };
+  if (dados.lembrete_minutos_antes !== null && !dados.prazo) {
+    mostrarMensagem("Lembrete só com prazo: defina o prazo da tarefa.", true);
+    return;
+  }
   try {
     if (editandoId === null) {
       await api("/tarefas", { method: "POST", body: JSON.stringify(dados) });
@@ -445,6 +555,22 @@ document.querySelectorAll(".contador").forEach((botao) => {
   });
 });
 
+document.querySelectorAll(".visao").forEach((botao) => {
+  botao.addEventListener("click", async () => {
+    visao = botao.dataset.visao;
+    document.querySelectorAll(".visao").forEach((outro) =>
+      outro.classList.toggle("ativo", outro === botao)
+    );
+    try {
+      await carregarTarefas();
+    } catch (erro) {
+      if (erro.message !== "Acesso protegido por token.") {
+        mostrarMensagem(erro.message, true);
+      }
+    }
+  });
+});
+
 document.getElementById("busca").addEventListener("input", (evento) => {
   busca = evento.target.value;
   renderizar();
@@ -480,6 +606,7 @@ document.getElementById("botao-sair").addEventListener("click", () => {
   guardarToken(null);
   tarefas = [];
   arquivadas = [];
+  idsVisao = null;
   renderizar();
   mostrarEntrada();
 });

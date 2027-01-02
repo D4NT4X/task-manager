@@ -12,16 +12,19 @@ import json
 from taskmanager.tarefa import Tarefa
 
 _CHAVES_OBRIGATORIAS = {'id', 'titulo', 'descricao', 'responsavel', 'status'}
-_CHAVES_OPCIONAIS = {'prazo', 'prioridade', 'categoria', 'criada_em', 'concluida_em', 'arquivada'}
+_CHAVES_OPCIONAIS = {'prazo', 'prioridade', 'categoria', 'criada_em', 'concluida_em', 'arquivada', 'lembrete_minutos_antes'}
 
 
 def _data_para_texto(momento):
     return momento.isoformat(timespec="seconds") if momento is not None else None
 
 
-def _texto_para_data(valor):
+def _texto_para_data(valor, fim_do_dia=False):
     if valor is None or isinstance(valor, datetime):
         return valor
+    # Data sem hora ("2030-01-31") vale até o fim daquele dia.
+    if fim_do_dia and len(valor.strip()) == 10:
+        return datetime.fromisoformat(valor.strip()).replace(hour=23, minute=59)
     return datetime.fromisoformat(valor)
 
 
@@ -41,6 +44,7 @@ def tarefa_para_dict(obj: Tarefa):
         "criada_em": _data_para_texto(obj.criada_em),
         "concluida_em": _data_para_texto(obj.concluida_em),
         "arquivada": obj.arquivada,
+        "lembrete_minutos_antes": obj.lembrete_minutos_antes,
     }
 
 
@@ -64,12 +68,13 @@ def dict_para_tarefa(dados: dict):
         dados['descricao'],
         dados['responsavel'],
         status=dados['status'],
-        prazo=_texto_para_data(dados.get('prazo')),
+        prazo=_texto_para_data(dados.get('prazo'), fim_do_dia=True),
         prioridade=dados.get('prioridade') or "Média",
         categoria=dados.get('categoria') or "Pessoal",
         criada_em=_texto_para_data(dados.get('criada_em')),
         concluida_em=_texto_para_data(dados.get('concluida_em')),
         arquivada=bool(dados.get('arquivada', False)),
+        lembrete_minutos_antes=dados.get('lembrete_minutos_antes'),
     )
 
 

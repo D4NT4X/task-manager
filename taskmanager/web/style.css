@@ -348,3 +348,22 @@ textarea { resize: vertical; }
 .entrada-painel .mensagem { margin: 12px 0 0; }
 
 .botao-sair { margin-top: 8px; padding: 4px 10px; font-size: 0.8rem; }
+
+/* Lembretes, visões e categorias (renomear/excluir). */
+.opcao-checkbox {
+  display: flex !important;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+.opcao-checkbox input { width: auto; }
+.visoes { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.visoes .botao { padding: 8px 14px; font-size: 0.9rem; }
+.visoes .botao.ativo { border-color: var(--destaque); box-shadow: 0 0 0 1px var(--destaque); }
+.selo-lembrete { color: var(--andamento); border-color: var(--andamento); font-weight: 400; }
+.categoria-chip { display: inline-flex; align-items: center; gap: 6px; }
+.categoria-chip button {
+  background: none; border: none; color: var(--texto-suave);
+  cursor: pointer; font: inherit; font-size: 0.75rem; padding: 0;
+}
+.categoria-chip button:hover { color: var(--destaque); }

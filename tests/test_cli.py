@@ -21,8 +21,8 @@ def test_opcao_cadastrar_com_sucesso(monkeypatch, capsys):
     gerenciador = GerenciadorTarefas()
     fornecer_entradas(
         monkeypatch,
-        ["estudar python", "revisar testes", "ana silva",
-         "31/12/2030 09:00", "alta", "Estudos"],
+        ["Estudar SQL", "revisar testes de API", "ana silva",
+         "31/12/2030 09:00", "1 hora", "alta", "Estudos"],
     )
 
     resultado = cli.opcao_cadastrar(gerenciador)
@@ -32,13 +32,15 @@ def test_opcao_cadastrar_com_sucesso(monkeypatch, capsys):
     assert len(tarefas) == 1
     tarefa = tarefas[0]
     assert tarefa.id > 0  # ID gerado pelo banco, sem pedir ao usuário
-    assert tarefa.titulo == "Estudar Python"
-    assert tarefa.descricao == "Revisar testes"
-    assert tarefa.responsavel == "Ana silva"
+    # O texto fica como foi digitado, sem .title()/.capitalize().
+    assert tarefa.titulo == "Estudar SQL"
+    assert tarefa.descricao == "revisar testes de API"
+    assert tarefa.responsavel == "ana silva"
+    assert tarefa.lembrete_minutos_antes == 60
     assert tarefa.prazo is not None and tarefa.prazo.year == 2030
     assert tarefa.prioridade == "Alta"
     assert tarefa.categoria == "Estudos"
-    assert "Estudar Python" in capsys.readouterr().out
+    assert "Estudar SQL" in capsys.readouterr().out
 
 
 def test_opcao_cadastrar_com_padroes_ao_pressionar_enter(monkeypatch, capsys):
@@ -141,7 +143,7 @@ def test_opcao_atualizar_tarefa_com_sucesso(monkeypatch):
 
     fornecer_entradas(
         monkeypatch,
-        ["1", "Carlos", "Novo título", "Nova descrição", "", "", "", ""],
+        ["1", "Carlos", "Novo título", "Nova descrição", "", "", "", "", ""],
     )
 
     resultado = cli.opcao_atualizar(gerenciador)
@@ -158,7 +160,7 @@ def test_opcao_atualizar_preserva_campos_vazios(monkeypatch):
     gerenciador = GerenciadorTarefas()
     gerenciador.cadastrar_tarefa(criar_tarefa())
 
-    fornecer_entradas(monkeypatch, ["1", "", "Novo título", "", "", "", "", ""])
+    fornecer_entradas(monkeypatch, ["1", "", "Novo título", "", "", "", "", "", ""])
 
     resultado = cli.opcao_atualizar(gerenciador)
 
@@ -184,7 +186,7 @@ def test_opcao_atualizar_sem_novas_informacoes(monkeypatch):
     gerenciador = GerenciadorTarefas()
     gerenciador.cadastrar_tarefa(criar_tarefa())
 
-    fornecer_entradas(monkeypatch, ["1", "", "", "", "", "", "", ""])
+    fornecer_entradas(monkeypatch, ["1", "", "", "", "", "", "", "", ""])
 
     resultado = cli.opcao_atualizar(gerenciador)
 
@@ -196,7 +198,7 @@ def test_opcao_atualizar_com_valor_invalido(monkeypatch, capsys):
     gerenciador = GerenciadorTarefas()
     gerenciador.cadastrar_tarefa(criar_tarefa())
 
-    fornecer_entradas(monkeypatch, ["1", "", "", "   ", "", "", "", ""])
+    fornecer_entradas(monkeypatch, ["1", "", "", "   ", "", "", "", "", ""])
 
     resultado = cli.opcao_atualizar(gerenciador)
 
@@ -304,7 +306,7 @@ def test_menu_atualizacao_e_remocao(monkeypatch):
     gerenciador.cadastrar_tarefa(criar_tarefa())
     fornecer_entradas(
         monkeypatch,
-        ["4", "1", "", "Novo título", "", "", "", "", "", "5", "1", "0"],
+        ["4", "1", "", "Novo título", "", "", "", "", "", "", "5", "1", "0"],
     )
 
     cli.menu(gerenciador)
@@ -363,7 +365,7 @@ def test_opcao_atualizar_com_dados_iguais_retorna_false(monkeypatch):
 
     fornecer_entradas(
         monkeypatch,
-        ["1", "Ana", "Estudar Python", "Revisar conceitos", "", "", "", ""]
+        ["1", "Ana", "Estudar Python", "Revisar conceitos", "", "", "", "", ""]
     )
 
     resultado = cli.opcao_atualizar(gerenciador)
@@ -379,7 +381,7 @@ def test_opcao_atualizar_status(monkeypatch):
     tarefa = criar_tarefa()
     gerenciador.cadastrar_tarefa(tarefa)
 
-    fornecer_entradas(monkeypatch, ["1", "", "", "", "Concluído", "", "", ""])
+    fornecer_entradas(monkeypatch, ["1", "", "", "", "Concluído", "", "", "", ""])
 
     resultado = cli.opcao_atualizar(gerenciador)
 

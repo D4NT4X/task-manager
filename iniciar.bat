@@ -1,8 +1,11 @@
 @echo off
-rem Task Manager - inicia o servidor com dois cliques (Windows).
+rem Task Manager - inicia o servidor e o bot do Telegram (Windows).
 rem Sobe aberto para a rede local (celular no mesmo Wi-Fi), protegido
 rem pelo token do arquivo .env. Gere o token antes com:
 rem   python -m taskmanager gerar-token
+rem O bot do Telegram (lembretes e comandos) sobe numa janela propria,
+rem visivel, se estiver configurado no .env. Para parar tudo, feche
+rem esta janela e a janela do bot.
 cd /d "%~dp0"
 
 if exist ".venv\Scripts\activate.bat" (
@@ -23,7 +26,20 @@ if defined IP_LOCAL (
     ipconfig | findstr /C:"IPv4"
 )
 echo.
+
+rem Bot do Telegram: so sobe se TELEGRAM_BOT_TOKEN e TELEGRAM_CHAT_ID
+rem estiverem no .env. Sem configuracao, avisa e segue so com o servidor.
+python -m taskmanager bot --verificar-config >nul 2>&1
+if errorlevel 1 (
+    echo Bot do Telegram nao configurado no .env: subindo so o servidor,
+    echo sem lembretes. Veja a secao do bot no README para configurar.
+) else (
+    echo Subindo o bot do Telegram numa janela separada...
+    start "Task Manager - Bot Telegram" cmd /k python -m taskmanager bot
+)
+echo.
 echo Para parar o servidor, feche esta janela ou pressione Ctrl+C.
+echo Se o bot subiu, feche tambem a janela dele para parar os lembretes.
 echo.
 
 python -m uvicorn taskmanager.api.main:app --host 0.0.0.0 --port 8000
